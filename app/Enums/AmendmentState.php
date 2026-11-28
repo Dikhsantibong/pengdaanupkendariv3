@@ -3,9 +3,10 @@
 namespace App\Enums;
 
 /**
- * Where a contract amendment stands: requested by the proposer, agreed by
- * their TL and the division's Asman, then numbered, dated and issued by the
- * execution side (Laksdan).
+ * Where a contract amendment stands, the same way as a DO: requested by the
+ * proposer, agreed by their TL and the division's Asman, given its Nota
+ * Dinas by the planning side (Rendan), filled in by the execution side
+ * (Laksdan) and submitted to TL Pengadaan, who issues it.
  *
  * The stored values predate that flow: "menunggu_tl_pengadaan" is the
  * request waiting with Laksdan, "disetujui" the amendment issued.
@@ -15,7 +16,9 @@ enum AmendmentState: string
     case Draft = 'draft';
     case MenungguPersetujuanTl = 'menunggu_persetujuan_tl';
     case MenungguPersetujuanAsman = 'menunggu_persetujuan_asman';
+    case DiRendan = 'di_rendan';
     case MenungguTlPengadaan = 'menunggu_tl_pengadaan';
+    case MenungguTerbit = 'menunggu_terbit';
     case Disetujui = 'disetujui';
     case Dikembalikan = 'dikembalikan';
 
@@ -29,7 +32,9 @@ enum AmendmentState: string
             self::MenungguPersetujuanTl => 'Menunggu Persetujuan TL',
             // The Asman, or the TL leading K3 KAM / Lingkungan.
             self::MenungguPersetujuanAsman => 'Menunggu Persetujuan Direksi Pekerjaan',
-            self::MenungguTlPengadaan => 'Di Laksdan (Penerbitan Amandemen)',
+            self::DiRendan => 'Di Rendan (Nota Dinas Amandemen)',
+            self::MenungguTlPengadaan => 'Di Laksdan (Input Amandemen)',
+            self::MenungguTerbit => 'Menunggu Terbit (TL Pengadaan)',
             self::Disetujui => 'Amandemen Terbit',
             self::Dikembalikan => 'Dikembalikan',
         };
@@ -41,7 +46,7 @@ enum AmendmentState: string
      */
     public function isWaiting(): bool
     {
-        return in_array($this, [self::MenungguPersetujuanTl, self::MenungguPersetujuanAsman, self::MenungguTlPengadaan], true);
+        return in_array($this, [self::MenungguPersetujuanTl, self::MenungguPersetujuanAsman, self::DiRendan, self::MenungguTlPengadaan, self::MenungguTerbit], true);
     }
 
     /**

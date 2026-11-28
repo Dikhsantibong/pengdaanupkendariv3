@@ -42,6 +42,19 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $review_note
  * @property int $revision
  * @property int|null $procurement_document_id
+ * @property int|null $pic_id The PIC Pelaksana TL Pengadaan appointed to carry it on.
+ * @property int|null $pic_assigned_by
+ * @property CarbonImmutable|null $pic_assigned_at
+ * @property int|null $rendan_pic_id The PIC Perencana TL ICC appointed for Rendan.
+ * @property int|null $rendan_pic_assigned_by
+ * @property CarbonImmutable|null $rendan_pic_assigned_at
+ * @property string|null $rendan_memo_number Rendan's Nota Dinas.
+ * @property CarbonImmutable|null $rendan_memo_date
+ * @property CarbonImmutable|null $forwarded_at
+ * @property int|null $forwarded_by
+ * @property CarbonImmutable|null $issue_submitted_at
+ * @property int|null $issue_submitted_by
+ * @property string|null $issue_return_note Why TL Pengadaan handed it back.
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read Procurement $procurement
@@ -55,6 +68,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'memo_date',
     'request_number',
     'request_date',
+    'rendan_memo_number',
+    'rendan_memo_date',
 ])]
 class ProcurementAmendment extends Model
 {
@@ -77,6 +92,119 @@ class ProcurementAmendment extends Model
     public function procurement(): BelongsTo
     {
         return $this->belongsTo(Procurement::class)->withTrashed();
+    }
+
+    /**
+     * The PIC Pelaksana appointed to carry the amendment on.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function pic(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'pic_id')->withTrashed();
+    }
+
+    /**
+     * Who appointed the PIC.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function picAssigner(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'pic_assigned_by')->withTrashed();
+    }
+
+    /**
+     * Who carries the amendment on at Laksdan: the appointed PIC, else the
+     * job's own PIC Pelaksana.
+     */
+    public function laksdanPic(): ?User
+    {
+        if ($this->pic_id !== null) {
+            return $this->pic;
+        }
+
+        return $this->procurement->executor;
+    }
+
+    /**
+     * The PIC Perencana appointed for Rendan.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function rendanPic(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'rendan_pic_id')->withTrashed();
+    }
+
+    /**
+     * Who appointed the Rendan PIC.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function rendanPicAssigner(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'rendan_pic_assigned_by')->withTrashed();
+    }
+
+    /**
+     * Who writes the Nota Dinas at Rendan: the appointed PIC, else the job's
+     * own PIC Perencana.
+     */
+    public function rendanPicUser(): ?User
+    {
+        if ($this->rendan_pic_id !== null) {
+            return $this->rendanPic;
+        }
+
+        return $this->procurement->planner;
+    }
+
+    /**
+     * Who handed it to Laksdan.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function forwarder(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'forwarded_by')->withTrashed();
+    }
+
+    /**
+     * Who submitted it to TL Pengadaan.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function issueSubmitter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'issue_submitted_by')->withTrashed();
+    }
+
+    /**
+     * Rendan's Nota Dinas, filed.
+     */
+    public function rendanMemoFile(): ?ProcurementAmendmentFile
+    {
+        /** @var ProcurementAmendmentFile|null $file */
+        $file = $this->relationLoaded('files')
+            ? $this->files->where('kind', AmendmentFileKind::NotaDinasRendan)->last()
+            : $this->files()->where('kind', AmendmentFileKind::NotaDinasRendan->value)->latest('id')->first();
+
+        return $file;
+    }
+
+    /**
+     * What Rendan still owes before handing it to Laksdan.
+     *
+     * @return array<int, string>
+     */
+    public function missingMemo(): array
+    {
+        return array_values(array_filter([
+            blank($this->rendan_memo_number) ? 'Nomor Nota Dinas Amandemen' : null,
+            $this->rendan_memo_date === null ? 'Tanggal Nota Dinas Amandemen' : null,
+            $this->rendanMemoFile() === null ? 'Unggahan dokumen Nota Dinas Amandemen' : null,
+        ]));
     }
 
     /**
@@ -192,16 +320,37 @@ class ProcurementAmendment extends Model
     }
 
     /**
+     * The signed/validated final amendment document uploaded before issuing.
+     */
+    public function validatedDocument(): ?ProcurementAmendmentFile
+    {
+        if ($this->relationLoaded('files')) {
+            /** @var ProcurementAmendmentFile|null $file */
+            $file = $this->files->where('kind', AmendmentFileKind::DokumenTervalidasi)->last();
+
+            return $file;
+        }
+
+        return $this->files()
+            ->where('kind', AmendmentFileKind::DokumenTervalidasi->value)
+            ->latest('id')
+            ->first();
+    }
+
+    /**
      * What Laksdan still owes before the amendment is issued.
      *
      * @return array<int, string>
      */
     public function missingIssue(): array
     {
+        $hasValidated = $this->validatedDocument() !== null;
+
         return array_values(array_filter([
             blank($this->number) ? 'Nomor Amandemen' : null,
             $this->amendment_date === null ? 'Tanggal Amandemen' : null,
             $this->changedArticles->isEmpty() ? 'Minimal satu perubahan pasal' : null,
+            ! $hasValidated ? AmendmentFileKind::DokumenTervalidasi->label() : null,
         ]));
     }
 
@@ -226,6 +375,11 @@ class ProcurementAmendment extends Model
             'director_reviewed_at' => 'datetime',
             'reviewed_at' => 'datetime',
             'issued_at' => 'datetime',
+            'pic_assigned_at' => 'datetime',
+            'rendan_pic_assigned_at' => 'datetime',
+            'rendan_memo_date' => 'date',
+            'forwarded_at' => 'datetime',
+            'issue_submitted_at' => 'datetime',
         ];
     }
 }

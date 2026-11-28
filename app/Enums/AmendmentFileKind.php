@@ -3,9 +3,11 @@
 namespace App\Enums;
 
 /**
- * The papers an amendment request files: the Notulen and the Nota Dinas
- * usulan are required, the partner's request letter is optional. The
- * attendance list is no longer asked for; files already filed stay.
+ * The papers of an amendment. The request files the Nota Dinas usulan, the
+ * Notulen and the Lampiran Pendukung (required) and the partner's request
+ * letter (optional); Rendan files its Nota Dinas; Laksdan files the signed
+ * final document. The attendance list is no longer asked for; files already
+ * filed stay.
  */
 enum AmendmentFileKind: string
 {
@@ -13,6 +15,11 @@ enum AmendmentFileKind: string
     case DaftarHadir = 'daftar_hadir';
     case NotaDinas = 'nota_dinas';
     case SuratPermohonan = 'surat_permohonan';
+    case DokumenTervalidasi = 'dokumen_tervalidasi';
+    // The proposer's supporting attachment, asked for with the request.
+    case LampiranPendukung = 'lampiran_pendukung';
+    // Rendan's Nota Dinas, filed before handing it to Laksdan.
+    case NotaDinasRendan = 'nota_dinas_rendan';
 
     /**
      * The name shown on the tab.
@@ -24,6 +31,9 @@ enum AmendmentFileKind: string
             self::DaftarHadir => 'Daftar Hadir',
             self::NotaDinas => 'Dokumen Nota Dinas Usulan',
             self::SuratPermohonan => 'Surat Permohonan Mitra (opsional)',
+            self::DokumenTervalidasi => 'Dokumen Amandemen Final (TTD / Tervalidasi)',
+            self::LampiranPendukung => 'Lampiran Pendukung',
+            self::NotaDinasRendan => 'Dokumen Nota Dinas Amandemen (Rendan)',
         };
     }
 
@@ -32,7 +42,31 @@ enum AmendmentFileKind: string
      */
     public function isRequired(): bool
     {
-        return in_array($this, [self::NotulenRapat, self::NotaDinas], true);
+        return in_array($this, [self::NotulenRapat, self::NotaDinas, self::LampiranPendukung], true);
+    }
+
+    /**
+     * Whether Laksdan files this paper, before issuing (not the proposer).
+     */
+    public function isIssuePaper(): bool
+    {
+        return $this === self::DokumenTervalidasi;
+    }
+
+    /**
+     * Whether Rendan files this paper (not the proposer).
+     */
+    public function isRendanPaper(): bool
+    {
+        return $this === self::NotaDinasRendan;
+    }
+
+    /**
+     * Whether the proposer files this paper with the request.
+     */
+    public function isRequestPaper(): bool
+    {
+        return ! $this->isIssuePaper() && ! $this->isRendanPaper();
     }
 
     /**
@@ -42,6 +76,6 @@ enum AmendmentFileKind: string
      */
     public static function asked(): array
     {
-        return [self::NotaDinas, self::NotulenRapat, self::SuratPermohonan];
+        return [self::NotaDinas, self::NotulenRapat, self::LampiranPendukung, self::SuratPermohonan];
     }
 }

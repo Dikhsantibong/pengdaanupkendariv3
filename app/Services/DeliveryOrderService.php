@@ -11,6 +11,7 @@ use App\Models\DocumentType;
 use App\Models\Procurement;
 use App\Models\ProcurementContractItem;
 use App\Models\ProcurementDeliveryOrder;
+use App\Models\ProcurementDocument;
 use App\Models\User;
 use App\Notifications\ProcurementMilestone;
 use App\Support\UploadedFileType;
@@ -113,6 +114,44 @@ class DeliveryOrderService
     }
 
     /**
+     * Delete a Delivery Order not issued yet, with its lines, its Nota Dinas
+     * Usulan scan and the draft document drawn for it. An issued DO is part
+     * of the contract and is never deleted.
+     */
+    public function delete(ProcurementDeliveryOrder $order, User $actor): void
+    {
+        if ($order->state === DeliveryOrderState::Terbit) {
+            throw new \RuntimeException('Delivery Order yang sudah terbit tidak dapat dihapus.');
+        }
+
+        $procurement = $order->procurement;
+        $documents = ProcurementDocument::query()
+            ->where('procurement_delivery_order_id', $order->id)
+            ->orWhere('id', $order->procurement_document_id)
+            ->with('signedUploads')
+            ->get();
+        $paths = collect([$order->request_file_path, $order->supporting_file_path, $order->do_memo_file_path])
+            ->merge($documents->flatMap(fn (ProcurementDocument $document) => $document->signedUploads->pluck('path')))
+            ->filter()
+            ->all();
+
+        DB::transaction(function () use ($order, $documents, $procurement, $actor): void {
+            $order->forceFill(['procurement_document_id' => null])->save();
+            $documents->each(fn (ProcurementDocument $document) => $document->delete());
+            $order->delete();
+
+            $this->procurements->recordActivity(
+                $procurement,
+                $actor,
+                ActivityType::Diperbarui,
+                "Delivery Order ke-{$order->sequence} yang belum terbit dihapus.",
+            );
+        });
+
+        Storage::disk('local')->delete($paths);
+    }
+
+    /**
      * Save the header fields of a step and, when given, the lines.
      *
      * Each line is drawn from the contract's price list: its wording and
@@ -177,6 +216,34 @@ class DeliveryOrderService
             'request_file_name' => Str::limit($file->getClientOriginalName(), 240, ''),
             'request_file_mime' => UploadedFileType::mime($file),
             'request_file_size' => $file->getSize() ?: null,
+        ])->save();
+
+        if ($previous !== null && $previous !== $path) {
+            Storage::disk('local')->delete($previous);
+        }
+    }
+
+    /**
+     * File the proposer's Lampiran Pendukung, replacing the previous one.
+     */
+    public function attachSupporting(ProcurementDeliveryOrder $order, UploadedFile $file, User $uploader): void
+    {
+        $extension = UploadedFileType::extension($file);
+        $path = $file->storeAs(
+            self::DIRECTORY.'/'.$order->id,
+            'lampiran-pendukung-'.Str::random(12).'.'.$extension,
+            'local',
+        );
+
+        $previous = $order->supporting_file_path;
+
+        $order->forceFill([
+            'supporting_file_path' => $path === false ? null : $path,
+            'supporting_file_name' => Str::limit($file->getClientOriginalName(), 240, ''),
+            'supporting_file_mime' => UploadedFileType::mime($file),
+            'supporting_file_size' => $file->getSize() ?: null,
+            'supporting_file_uploaded_by' => $uploader->id,
+            'supporting_file_uploaded_at' => now(),
         ])->save();
 
         if ($previous !== null && $previous !== $path) {
@@ -290,7 +357,106 @@ class DeliveryOrderService
     }
 
     /**
-     * Laksdan issues the DO: its document is drawn from the template.
+     * Laksdan submits the filled-in DO to TL Pengadaan to issue; its
+     * document is drawn now, for TL Pengadaan to look at.
+     */
+    public function submitIssue(ProcurementDeliveryOrder $order, User $actor): ProcurementDeliveryOrder
+    {
+        $this->documents->generateDeliveryOrder($order, $actor);
+
+        $order->forceFill([
+            'state' => DeliveryOrderState::MenungguTerbit,
+            'issue_submitted_at' => now(),
+            'issue_submitted_by' => $actor->id,
+            'issue_return_note' => null,
+        ])->save();
+
+        $this->log($order, $actor, ActivityType::DoDiajukanTerbit, "Delivery Order {$order->number} diajukan ke TL Pengadaan untuk diterbitkan.");
+        $this->notify($order, $this->nextRecipients($order), 'Terbitkan Delivery Order');
+
+        return $order;
+    }
+
+    /**
+     * TL Pengadaan hands the DO back to Laksdan to correct.
+     */
+    public function returnIssue(ProcurementDeliveryOrder $order, User $actor, ?string $note): ProcurementDeliveryOrder
+    {
+        $order->forceFill([
+            'state' => DeliveryOrderState::DiLaksdan,
+            'issue_return_note' => $note,
+        ])->save();
+
+        $this->log($order, $actor, ActivityType::DoPenerbitanDikembalikan, Str::limit("Delivery Order {$order->number} dikembalikan TL Pengadaan ke PIC Pelaksana.".($note !== null ? " Catatan: {$note}" : ''), 250));
+        $this->notify($order, [$order->laksdanPic()], 'Delivery Order dikembalikan TL Pengadaan', $note);
+
+        return $order;
+    }
+
+    /**
+     * Appoint the PIC who carries the DO on at Laksdan (PIC Pelaksana) or at
+     * Rendan (PIC Perencana), or clear it so the job's own PIC does.
+     */
+    public function assignPic(ProcurementDeliveryOrder $order, ?User $pic, User $actor, bool $rendan = false): ProcurementDeliveryOrder
+    {
+        $column = $rendan ? 'rendan_pic' : 'pic';
+        $role = $rendan ? 'PIC Perencana' : 'PIC Pelaksana';
+
+        if ($order->getAttribute($column.'_id') === $pic?->id) {
+            return $order;
+        }
+
+        $order->forceFill([
+            $column.'_id' => $pic?->id,
+            $column.'_assigned_by' => $actor->id,
+            $column.'_assigned_at' => now(),
+        ])->save();
+
+        $this->procurements->recordActivity(
+            $order->procurement,
+            $actor,
+            ActivityType::PicDitunjuk,
+            $pic !== null
+                ? "{$pic->name} ditunjuk sebagai {$role} DO ke-{$order->sequence}."
+                : "{$role} DO ke-{$order->sequence} dikembalikan ke {$role} pengadaan.",
+            ['delivery_order_id' => $order->id, 'pic' => 'pelaksana'],
+        );
+
+        if ($pic !== null && $pic->is_active && ! $pic->is($actor)) {
+            $this->notify($order, [$pic], "Anda ditunjuk sebagai {$role} DO");
+        }
+
+        return $order->refresh();
+    }
+
+    /**
+     * File Rendan's Nota Dinas DO, replacing the previous one.
+     */
+    public function attachMemo(ProcurementDeliveryOrder $order, UploadedFile $file): void
+    {
+        $extension = UploadedFileType::extension($file);
+        $path = $file->storeAs(
+            self::DIRECTORY.'/'.$order->id,
+            'nota-dinas-do-'.Str::random(12).'.'.$extension,
+            'local',
+        );
+
+        $previous = $order->do_memo_file_path;
+
+        $order->forceFill([
+            'do_memo_file_path' => $path === false ? null : $path,
+            'do_memo_file_name' => Str::limit($file->getClientOriginalName(), 240, ''),
+            'do_memo_file_mime' => UploadedFileType::mime($file),
+            'do_memo_file_size' => $file->getSize() ?: null,
+        ])->save();
+
+        if ($previous !== null && $previous !== $path) {
+            Storage::disk('local')->delete($previous);
+        }
+    }
+
+    /**
+     * TL Pengadaan issues the DO: its document is drawn from the template.
      */
     public function issue(ProcurementDeliveryOrder $order, User $actor): ProcurementDeliveryOrder
     {
@@ -303,7 +469,7 @@ class DeliveryOrderService
         ])->save();
 
         $this->log($order, $actor, ActivityType::DoTerbit, "Delivery Order {$order->number} terbit.");
-        $this->notify($order, [$order->creator], 'Delivery Order terbit');
+        $this->notify($order, [$order->creator, $order->laksdanPic()], 'Delivery Order terbit');
 
         return $order;
     }
@@ -388,19 +554,18 @@ class DeliveryOrderService
      */
     protected function nextRecipients(ProcurementDeliveryOrder $order): array
     {
-        $procurement = $order->procurement;
-
         return match ($order->state) {
             DeliveryOrderState::MenungguPersetujuanTl => [$this->teamLeaderOf($order)],
             DeliveryOrderState::MenungguPersetujuanAsman => $this->asmanLevelDeciders($order)->all(),
-            // The planning PIC, or TL ICC when none is appointed.
-            DeliveryOrderState::DiRendan => $procurement->planner !== null
-                ? [$procurement->planner]
+            // The appointed or planning PIC, or TL ICC when none.
+            DeliveryOrderState::DiRendan => $order->rendanPicUser() !== null
+                ? [$order->rendanPicUser()]
                 : User::query()->active()->withRole([UserRole::TeamLeaderIcc])->get()->all(),
-            // The execution PIC, or TL Pengadaan when none is appointed.
-            DeliveryOrderState::DiLaksdan => $procurement->executor !== null
-                ? [$procurement->executor]
+            // The appointed or execution PIC, or TL Pengadaan when none.
+            DeliveryOrderState::DiLaksdan => $order->laksdanPic() !== null
+                ? [$order->laksdanPic()]
                 : User::query()->active()->withRole([UserRole::TeamLeaderPengadaan])->get()->all(),
+            DeliveryOrderState::MenungguTerbit => User::query()->active()->withRole([UserRole::TeamLeaderPengadaan])->get()->all(),
             default => [],
         };
     }

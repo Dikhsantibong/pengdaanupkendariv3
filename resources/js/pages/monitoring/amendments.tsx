@@ -56,6 +56,7 @@ export default function AmendmentMonitoring({
                     filters={filters}
                     workDirectors={options.workDirectors}
                     emptyTitle="Belum ada amandemen"
+                    documentLabel="Amandemen Tervalidasi"
                     extraHeadings={[{ label: 'Nota Dinas Usulan' }]}
                     extraCells={(row) => (
                         <TableCell className="tabular text-xs">

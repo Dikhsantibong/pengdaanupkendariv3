@@ -124,6 +124,23 @@ class DeliveryOrderTest extends TestCase
             ])
             ->assertSessionHasNoErrors();
 
+        // The Nota Dinas DO is filed too, by Rendan only.
+        $this->assertSame(['Unggahan dokumen Nota Dinas DO'], $order->refresh()->missingMemo());
+        $this->actingAs($this->executor)
+            ->post(route('procurements.delivery-orders.upload-memo', [$this->procurement, $order]), [
+                'file' => UploadedFile::fake()->create('nodis-do.pdf', 30, 'application/pdf'),
+            ])
+            ->assertForbidden();
+        $this->actingAs($this->planner)
+            ->post(route('procurements.delivery-orders.upload-memo', [$this->procurement, $order]), [
+                'file' => UploadedFile::fake()->create('nodis-do.pdf', 30, 'application/pdf'),
+            ])
+            ->assertSessionHasNoErrors();
+        Storage::disk('local')->assertExists((string) $order->refresh()->do_memo_file_path);
+        $this->actingAs($this->proposer)
+            ->get(route('procurements.delivery-orders.memo-file', [$this->procurement, $order]))
+            ->assertOk();
+
         $this->actingAs($this->planner)
             ->post(route('procurements.delivery-orders.forward', [$this->procurement, $order]))
             ->assertRedirect();
@@ -150,12 +167,49 @@ class DeliveryOrderTest extends TestCase
             ])
             ->assertSessionHasNoErrors();
 
+        // The proposer's Lampiran Pendukung is on the DO; Laksdan does not file it.
+        $order->refresh();
+        $this->assertSame([], $order->load('items')->missingIssue());
+        Storage::disk('local')->assertExists((string) $order->supporting_file_path);
+        $this->assertSame($this->proposer->id, $order->supporting_file_uploaded_by);
+        $this->actingAs($this->executor)
+            ->post(route('procurements.delivery-orders.upload-supporting', [$this->procurement, $order]), [
+                'file' => UploadedFile::fake()->create('lampiran.pdf', 30, 'application/pdf'),
+            ])
+            ->assertForbidden();
+        $this->actingAs($this->proposer)
+            ->get(route('procurements.delivery-orders.supporting-file', [$this->procurement, $order, 'download' => 1]))
+            ->assertHeader('content-disposition', 'attachment; filename="UNGGAHAN - lampiran.pdf"');
+
+        // Laksdan does not issue it: it submits it to TL Pengadaan.
         $this->actingAs($this->executor)
             ->post(route('procurements.delivery-orders.issue', [$this->procurement, $order]))
-            ->assertRedirect();
+            ->assertForbidden();
+
+        $this->actingAs($this->executor)
+            ->post(route('procurements.delivery-orders.submit-issue', [$this->procurement, $order]))
+            ->assertSessionHasNoErrors();
+
+        $order->refresh();
+        $this->assertSame(DeliveryOrderState::MenungguTerbit, $order->state);
+        $this->assertSame($this->executor->id, $order->issue_submitted_by);
+        // Its document is drawn for TL Pengadaan to look at.
+        $this->assertNotNull($order->procurement_document_id);
+
+        $lead = User::factory()->teamLeaderPengadaan()->create();
+        $this->actingAs($lead)
+            ->get(route('procurements.show', $this->procurement))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('deliveryOrders.orders.0.can.publish', true)
+                ->where('deliveryOrders.orders.0.can.issue', false));
+
+        $this->actingAs($lead)
+            ->post(route('procurements.delivery-orders.issue', [$this->procurement, $order]))
+            ->assertSessionHasNoErrors();
 
         $order->refresh();
         $this->assertSame(DeliveryOrderState::Terbit, $order->state);
+        $this->assertSame($lead->id, $order->issued_by);
         $this->assertNotNull($order->procurement_document_id);
 
         $body = $order->document->rendered_body;
@@ -177,6 +231,7 @@ class DeliveryOrderTest extends TestCase
                 'state' => DeliveryOrderState::DiRendan,
                 'do_memo_number' => 'ND-1',
                 'do_memo_date' => now()->toDateString(),
+                'do_memo_file_path' => 'delivery-orders/nodis-do.pdf',
             ]);
 
             $this->actingAs($this->planner)
@@ -224,6 +279,49 @@ class DeliveryOrderTest extends TestCase
 
         $this->priceList();
         $this->assertSame(6, $this->procurement->contractItems()->count());
+    }
+
+    public function test_a_do_not_issued_yet_can_be_deleted_by_its_requester_tl_pengadaan_or_admin(): void
+    {
+        $this->priceList();
+        $order = $this->request();
+        $path = (string) $order->request_file_path;
+        Storage::disk('local')->assertExists($path);
+
+        // Offered on the tab to its requester; not to someone else.
+        $this->actingAs($this->proposer)
+            ->get(route('procurements.show', $this->procurement))
+            ->assertInertia(fn (Assert $page) => $page->where('deliveryOrders.orders.0.can.delete', true));
+        $this->actingAs($this->executor)
+            ->delete(route('procurements.delivery-orders.destroy', [$this->procurement, $order]))
+            ->assertForbidden();
+
+        $this->actingAs($this->proposer)
+            ->delete(route('procurements.delivery-orders.destroy', [$this->procurement, $order]))
+            ->assertRedirect();
+
+        $this->assertModelMissing($order);
+        $this->assertSame(0, $order->items()->count());
+        Storage::disk('local')->assertMissing($path);
+        $this->assertTrue($this->procurement->activities()->where('description', 'like', '%Delivery Order ke-1 yang belum terbit dihapus%')->exists());
+
+        // TL Pengadaan may delete one waiting on approval; an issued one stays.
+        $waiting = $this->request();
+        $this->actingAs($this->proposer)->post(route('procurements.delivery-orders.submit', [$this->procurement, $waiting]));
+        $this->assertNotSame(DeliveryOrderState::Draft, $waiting->refresh()->state);
+
+        $this->actingAs(User::factory()->teamLeaderPengadaan()->create())
+            ->delete(route('procurements.delivery-orders.destroy', [$this->procurement, $waiting]))
+            ->assertRedirect();
+        $this->assertModelMissing($waiting);
+
+        $issued = $this->request();
+        $issued->forceFill(['state' => DeliveryOrderState::Terbit])->save();
+
+        $this->actingAs(User::factory()->role(UserRole::Administrator)->create())
+            ->delete(route('procurements.delivery-orders.destroy', [$this->procurement, $issued]))
+            ->assertForbidden();
+        $this->assertModelExists($issued);
     }
 
     /**
@@ -348,6 +446,12 @@ class DeliveryOrderTest extends TestCase
         $this->actingAs($this->proposer)
             ->post(route('procurements.delivery-orders.upload-request', [$this->procurement, $order]), [
                 'file' => UploadedFile::fake()->create('nodis-usulan.pdf', 30, 'application/pdf'),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($this->proposer)
+            ->post(route('procurements.delivery-orders.upload-supporting', [$this->procurement, $order]), [
+                'file' => UploadedFile::fake()->create('lampiran.pdf', 30, 'application/pdf'),
             ])
             ->assertSessionHasNoErrors();
 

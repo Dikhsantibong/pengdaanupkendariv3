@@ -124,8 +124,12 @@ class AmendmentTest extends TestCase
             ])
             ->assertStatus(422);
 
-        // The partner's request letter is optional.
+        // The Lampiran Pendukung is asked for with the request.
         $this->upload($amendment, ['nota_dinas', 'notulen_rapat']);
+        $this->assertSame(['Lampiran Pendukung'], $amendment->refresh()->load('files')->missingRequest());
+
+        // The partner's request letter is optional.
+        $this->upload($amendment, ['lampiran_pendukung']);
         $this->assertSame([], $amendment->refresh()->load('files')->missingRequest());
 
         $this->actingAs($this->proposer)
@@ -145,9 +149,30 @@ class AmendmentTest extends TestCase
         $this->decide($this->teamLeader, $amendment, true)->assertRedirect();
         $this->assertSame(AmendmentState::MenungguPersetujuanAsman, $amendment->refresh()->state);
 
+        $rendan = User::factory()->teamLeaderIcc()->create();
         $this->decide($this->director, $amendment, true)->assertRedirect();
 
-        // Straight to Laksdan, numbered in sequence on the Amd format.
+        // To Rendan (TL ICC, the job having no PIC Perencana), not numbered yet.
+        $amendment->refresh();
+        $this->assertSame(AmendmentState::DiRendan, $amendment->state);
+        $this->assertNull($amendment->number);
+        Notification::assertSentTo($rendan, ProcurementMilestone::class);
+
+        // The proposer and Laksdan have no say at Rendan.
+        $this->actingAs($this->executor)
+            ->post(route('procurements.amendments.forward', [$this->procurement, $amendment]))
+            ->assertForbidden();
+
+        // Not forwarded before the Nota Dinas is written and filed.
+        $this->actingAs($rendan)
+            ->post(route('procurements.amendments.forward', [$this->procurement, $amendment]))
+            ->assertRedirect();
+        $this->assertSame(AmendmentState::DiRendan, $amendment->refresh()->state);
+        $this->assertSame(['Nomor Nota Dinas Amandemen', 'Tanggal Nota Dinas Amandemen', 'Unggahan dokumen Nota Dinas Amandemen'], $amendment->load('files')->missingMemo());
+
+        $this->throughRendan($amendment, $rendan);
+
+        // Then to Laksdan, numbered in sequence on the Amd format.
         $amendment->refresh();
         $this->assertSame(AmendmentState::MenungguTlPengadaan, $amendment->state);
         $this->assertMatchesRegularExpression('/^KDD001\.Amd\/612\/UPKD\/\d{4}$/', (string) $amendment->number);
@@ -181,13 +206,84 @@ class AmendmentTest extends TestCase
             ])
             ->assertSessionHasNoErrors();
 
+        // Saving issue data prepares the draft document while still requiring the signed final upload.
+        $amendment->refresh();
+        $this->assertNotNull($amendment->document);
+        $this->assertSame(['Dokumen Amandemen Final (TTD / Tervalidasi)'], $amendment->load(['changedArticles', 'files'])->missingIssue());
+
+        // Cannot be submitted before uploading the signed/validated final document.
         $this->actingAs($this->executor)
+            ->post(route('procurements.amendments.submit-issue', [$this->procurement, $amendment]))
+            ->assertRedirect();
+        $this->assertSame(AmendmentState::MenungguTlPengadaan, $amendment->refresh()->state);
+
+        // Laksdan does not issue it: TL Pengadaan does, once submitted.
+        $this->actingAs($this->executor)
+            ->post(route('procurements.amendments.issue', [$this->procurement, $amendment]))
+            ->assertForbidden();
+
+        // Before the final document is uploaded, only the draft is visible.
+        $this->actingAs($this->executor)
+            ->get(route('procurements.show', $this->procurement))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('amendments.0.validated_document', null)
+                ->where('amendments.0.missing', ['Dokumen Amandemen Final (TTD / Tervalidasi)'])
+                ->where('amendments.0.document.id', $amendment->procurement_document_id));
+
+        // Only Laksdan may upload the validated final document.
+        $this->actingAs($this->proposer)
+            ->post(route('procurements.amendments.upload', [$this->procurement, $amendment]), [
+                'kind' => 'dokumen_tervalidasi',
+                'file' => UploadedFile::fake()->create('amandemen-ttd.pdf', 60, 'application/pdf'),
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($this->executor)
+            ->post(route('procurements.amendments.upload', [$this->procurement, $amendment]), [
+                'kind' => 'dokumen_tervalidasi',
+                'file' => UploadedFile::fake()->create('amandemen-ttd.pdf', 60, 'application/pdf'),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $validatedFile = $amendment->refresh()->validatedDocument();
+        $this->assertNotNull($validatedFile);
+
+        // The request's papers are the proposer's: Laksdan does not file them.
+        $this->actingAs($this->executor)
+            ->post(route('procurements.amendments.upload', [$this->procurement, $amendment]), [
+                'kind' => 'lampiran_pendukung',
+                'file' => UploadedFile::fake()->create('lampiran.pdf', 40, 'application/pdf'),
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($this->executor)
+            ->get(route('procurements.amendments.file', [$this->procurement, $amendment, $validatedFile]))
+            ->assertOk();
+
+        $this->actingAs($this->executor)
+            ->get(route('procurements.show', $this->procurement))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('amendments.0.missing', [])
+                ->where('amendments.0.validated_document.url', route('procurements.amendments.file', [$this->procurement, $amendment, $validatedFile])));
+
+        $this->actingAs($this->executor)
+            ->post(route('procurements.amendments.submit-issue', [$this->procurement, $amendment]))
+            ->assertSessionHasNoErrors();
+        $this->assertSame(AmendmentState::MenungguTerbit, $amendment->refresh()->state);
+        $this->assertSame($this->executor->id, $amendment->issue_submitted_by);
+
+        // Only TL Pengadaan issues it.
+        $this->actingAs($this->executor)
+            ->post(route('procurements.amendments.issue', [$this->procurement, $amendment]))
+            ->assertForbidden();
+
+        $this->actingAs($this->procurementLead)
             ->post(route('procurements.amendments.issue', [$this->procurement, $amendment]))
             ->assertRedirect();
 
         $amendment->refresh();
         $this->assertSame(AmendmentState::Disetujui, $amendment->state);
-        $this->assertSame($this->executor->id, $amendment->issued_by);
+        $this->assertSame($this->procurementLead->id, $amendment->issued_by);
 
         $document = $amendment->document;
         $this->assertNotNull($document);
@@ -206,7 +302,8 @@ class AmendmentTest extends TestCase
         $this->assertStringContainsString('&lt;script&gt;', $document->rendered_body);
         $this->assertStringNotContainsString('<script>alert', $document->rendered_body);
 
-        $this->assertSame(4, $this->procurement->activities()->where('type', 'like', 'amandemen_%')->count());
+        // Requested, TL, Asman, forwarded by Rendan, submitted by Laksdan, issued.
+        $this->assertSame(6, $this->procurement->activities()->where('type', 'like', 'amandemen_%')->count());
 
         // The next one is Amandemen II, and its number follows on.
         $this->actingAs($this->proposer)
@@ -240,6 +337,7 @@ class AmendmentTest extends TestCase
         $this->actingAs($this->proposer)->post(route('procurements.amendments.submit', [$this->procurement, $amendment]));
         $this->decide($this->teamLeader, $amendment, true);
         $this->decide($this->director, $amendment, true);
+        $this->throughRendan($amendment);
 
         $this->actingAs($this->executor)
             ->put(route('procurements.amendments.issue-data', [$this->procurement, $amendment]), [
@@ -249,7 +347,9 @@ class AmendmentTest extends TestCase
             ])
             ->assertSessionHasNoErrors();
 
-        $this->actingAs($this->executor)->post(route('procurements.amendments.issue', [$this->procurement, $amendment]));
+        $this->uploadValidated($amendment);
+
+        $this->publish($amendment);
 
         $this->assertStringContainsString('Surat Permohonan Amandemen dari', $amendment->refresh()->document->rendered_body);
     }
@@ -352,8 +452,9 @@ class AmendmentTest extends TestCase
         $this->assertSame(AmendmentState::MenungguPersetujuanAsman, $amendment->refresh()->state);
         $this->decide($this->teamLeader, $amendment, true)->assertSessionHasNoErrors();
 
-        $this->assertSame(AmendmentState::MenungguTlPengadaan, $amendment->refresh()->state);
-        $this->assertNotNull($amendment->number);
+        // On to Rendan; numbered when Rendan forwards it.
+        $this->assertSame(AmendmentState::DiRendan, $amendment->refresh()->state);
+        $this->assertNull($amendment->number);
     }
 
     public function test_a_team_leader_of_a_division_without_an_asman_account_approves_once(): void
@@ -368,9 +469,9 @@ class AmendmentTest extends TestCase
 
         $this->decide($this->teamLeader, $amendment, true)->assertSessionHasNoErrors();
 
-        // On to Laksdan, not left waiting on an Asman who is not there.
+        // On to Rendan, not left waiting on an Asman who is not there.
         $amendment->refresh();
-        $this->assertSame(AmendmentState::MenungguTlPengadaan, $amendment->state);
+        $this->assertSame(AmendmentState::DiRendan, $amendment->state);
         $this->assertSame($this->teamLeader->id, $amendment->director_reviewed_by);
     }
 
@@ -390,7 +491,57 @@ class AmendmentTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->where('requests.data.0.id', $amendment->id));
 
         $this->decide($this->teamLeader, $amendment, true)->assertSessionHasNoErrors();
-        $this->assertSame(AmendmentState::MenungguTlPengadaan, $amendment->refresh()->state);
+        $this->assertSame(AmendmentState::DiRendan, $amendment->refresh()->state);
+    }
+
+    public function test_monitoring_only_exposes_validated_amendment_after_final_upload_and_preserves_draft_edits(): void
+    {
+        $this->drawContract();
+        $amendment = $this->readyAmendment();
+
+        $this->actingAs($this->proposer)->post(route('procurements.amendments.submit', [$this->procurement, $amendment]));
+        $this->decide($this->teamLeader, $amendment, true);
+        $this->decide($this->director, $amendment, true);
+        $this->throughRendan($amendment);
+
+        $this->actingAs($this->executor)
+            ->put(route('procurements.amendments.issue-data', [$this->procurement, $amendment]), [
+                'number' => $amendment->refresh()->number,
+                'amendment_date' => '2026-08-14',
+                'changes' => [['article' => 'Pasal 1', 'original_text' => 'Lama', 'new_text' => 'Baru']],
+            ])
+            ->assertSessionHasNoErrors();
+
+        // Simulate manual draft editing before printing/signing.
+        $draft = $amendment->refresh()->document;
+        $this->assertNotNull($draft);
+        $draft->forceFill([
+            'rendered_body' => $draft->rendered_body.'<p>Catatan editor manual</p>',
+            'edited_at' => now(),
+            'edited_by' => $this->executor->id,
+            'revision' => 1,
+        ])->save();
+
+        // Monitoring does not expose a validated amendment link before final upload.
+        $this->actingAs($this->procurementLead)
+            ->get(route('monitoring.amendments', ['mitra' => $this->procurement->partner_name]))
+            ->assertInertia(fn (Assert $page) => $page->where('amendments.data.0.document_url', null));
+
+        $this->uploadValidated($amendment);
+        $validatedFile = $amendment->refresh()->validatedDocument();
+        $this->assertNotNull($validatedFile);
+
+        $this->publish($amendment);
+
+        $this->assertSame(AmendmentState::Disetujui, $amendment->refresh()->state);
+        $this->assertStringContainsString('Catatan editor manual', (string) $draft->refresh()->rendered_body);
+
+        $this->actingAs($this->procurementLead)
+            ->get(route('monitoring.amendments', ['mitra' => $this->procurement->partner_name]))
+            ->assertInertia(fn (Assert $page) => $page->where(
+                'amendments.data.0.document_url',
+                route('procurements.amendments.file', [$this->procurement, $amendment, $validatedFile]),
+            ));
     }
 
     protected function drawContract(?string $body = null): void
@@ -418,7 +569,7 @@ class AmendmentTest extends TestCase
         $amendment = ProcurementAmendment::query()->latest('id')->firstOrFail();
 
         $this->fill($amendment);
-        $this->upload($amendment, ['nota_dinas', 'notulen_rapat']);
+        $this->upload($amendment, ['nota_dinas', 'notulen_rapat', 'lampiran_pendukung']);
 
         return $amendment->refresh();
     }
@@ -438,6 +589,61 @@ class AmendmentTest extends TestCase
                 ])
                 ->assertSessionHasNoErrors();
         }
+    }
+
+    /**
+     * File the signed/validated final amendment document as Laksdan.
+     */
+    protected function uploadValidated(ProcurementAmendment $amendment): void
+    {
+        $this->actingAs($this->executor)
+            ->post(route('procurements.amendments.upload', [$this->procurement, $amendment]), [
+                'kind' => 'dokumen_tervalidasi',
+                'file' => UploadedFile::fake()->create('amandemen-tervalidasi.pdf', 60, 'application/pdf'),
+            ])
+            ->assertSessionHasNoErrors();
+    }
+
+    /**
+     * Rendan writes and files its Nota Dinas, then hands it to Laksdan.
+     */
+    protected function throughRendan(ProcurementAmendment $amendment, ?User $rendan = null): void
+    {
+        $rendan ??= User::factory()->teamLeaderIcc()->create();
+
+        $this->actingAs($rendan)
+            ->put(route('procurements.amendments.memo', [$this->procurement, $amendment]), [
+                'rendan_memo_number' => '0123/KLH.00.01/UPKD/2026',
+                'rendan_memo_date' => '2026-08-15',
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($rendan)
+            ->post(route('procurements.amendments.upload', [$this->procurement, $amendment]), [
+                'kind' => 'nota_dinas_rendan',
+                'file' => UploadedFile::fake()->create('nodis-rendan.pdf', 40, 'application/pdf'),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($rendan)
+            ->post(route('procurements.amendments.forward', [$this->procurement, $amendment]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(AmendmentState::MenungguTlPengadaan, $amendment->refresh()->state);
+    }
+
+    /**
+     * Laksdan submits it to TL Pengadaan, who issues it.
+     */
+    protected function publish(ProcurementAmendment $amendment): void
+    {
+        $this->actingAs($this->executor)
+            ->post(route('procurements.amendments.submit-issue', [$this->procurement, $amendment]))
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($this->procurementLead)
+            ->post(route('procurements.amendments.issue', [$this->procurement, $amendment]))
+            ->assertSessionHasNoErrors();
     }
 
     /**

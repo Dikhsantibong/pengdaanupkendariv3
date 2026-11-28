@@ -43,8 +43,9 @@ class ApprovalQueueTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('approvals/index')
                 ->where('queue', 'planning')
-                // Not the execution or amendment queues: those are not theirs.
-                ->where('queues', fn ($queues): bool => collect($queues)->pluck('key')->all() === ['planning', 'delivery-order'])
+                // Not the execution queue: that is not theirs. Amendments and DOs
+                // pass through them as Rendan.
+                ->where('queues', fn ($queues): bool => collect($queues)->pluck('key')->all() === ['planning', 'amendment', 'delivery-order'])
                 ->where('queues.0.waiting', 1)
                 ->has('procurements.data', 1)
                 ->where('procurements.data.0.id', $this->planningWaiting->id));

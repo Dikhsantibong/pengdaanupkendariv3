@@ -20,8 +20,10 @@ use Illuminate\Database\Eloquent\Builder;
  *
  * - TL: the request of a proposer they lead, waiting at the TL level;
  * - Asman (Direksi Pekerjaan): a request of their division at the Asman level;
- * - Rendan (DO only): the planning PIC of the job, or a team leader;
- * - Laksdan: the execution PIC of the job, TL Pengadaan or the administrator.
+ * - Rendan: the PIC Perencana appointed (else the job's), or a team leader;
+ * - Laksdan: the PIC Pelaksana appointed (else the job's), TL Pengadaan or
+ *   the administrator;
+ * - Terbit: TL Pengadaan or the administrator.
  *
  * Nobody decides on their own request; the administrator may stand in for
  * every step.
@@ -41,13 +43,20 @@ class ContractRequestQueue
             return $query->whereIn('state', [
                 AmendmentState::MenungguPersetujuanTl->value,
                 AmendmentState::MenungguPersetujuanAsman->value,
+                AmendmentState::DiRendan->value,
                 AmendmentState::MenungguTlPengadaan->value,
+                AmendmentState::MenungguTerbit->value,
             ]);
         }
 
         return $query->where(function (Builder $query) use ($user): void {
             self::approvals($query, $user, AmendmentState::MenungguPersetujuanTl->value, AmendmentState::MenungguPersetujuanAsman->value);
-            self::onSide($query, $user, AmendmentState::MenungguTlPengadaan->value, 'executor_id', self::leadsExecution($user));
+            self::withPic($query, $user, AmendmentState::DiRendan->value, 'rendan_pic_id', 'planner_id', $user->isSupervisor());
+            self::withPic($query, $user, AmendmentState::MenungguTlPengadaan->value, 'pic_id', 'executor_id', self::leadsExecution($user));
+
+            if (self::leadsExecution($user)) {
+                $query->orWhere('state', AmendmentState::MenungguTerbit->value);
+            }
         });
     }
 
@@ -66,18 +75,24 @@ class ContractRequestQueue
                 DeliveryOrderState::MenungguPersetujuanAsman->value,
                 DeliveryOrderState::DiRendan->value,
                 DeliveryOrderState::DiLaksdan->value,
+                DeliveryOrderState::MenungguTerbit->value,
             ]);
         }
 
         return $query->where(function (Builder $query) use ($user): void {
             self::approvals($query, $user, DeliveryOrderState::MenungguPersetujuanTl->value, DeliveryOrderState::MenungguPersetujuanAsman->value);
-            self::onSide($query, $user, DeliveryOrderState::DiRendan->value, 'planner_id', $user->isSupervisor());
-            self::onSide($query, $user, DeliveryOrderState::DiLaksdan->value, 'executor_id', self::leadsExecution($user));
+            self::withPic($query, $user, DeliveryOrderState::DiRendan->value, 'rendan_pic_id', 'planner_id', $user->isSupervisor());
+            self::withPic($query, $user, DeliveryOrderState::DiLaksdan->value, 'pic_id', 'executor_id', self::leadsExecution($user));
+
+            if (self::leadsExecution($user)) {
+                $query->orWhere('state', DeliveryOrderState::MenungguTerbit->value);
+            }
         });
     }
 
     /**
-     * The amendments the user decided or issued, latest first.
+     * The amendments the user decided, forwarded, submitted or issued,
+     * latest first.
      *
      * @return Builder<ProcurementAmendment>
      */
@@ -87,6 +102,8 @@ class ContractRequestQueue
             ->where(fn (Builder $query) => $query
                 ->where('tl_reviewed_by', $user->id)
                 ->orWhere('director_reviewed_by', $user->id)
+                ->orWhere('forwarded_by', $user->id)
+                ->orWhere('issue_submitted_by', $user->id)
                 ->orWhere('issued_by', $user->id))
             ->latest('updated_at')
             ->latest('id');
@@ -104,6 +121,7 @@ class ContractRequestQueue
                 ->where('tl_reviewed_by', $user->id)
                 ->orWhere('director_reviewed_by', $user->id)
                 ->orWhere('forwarded_by', $user->id)
+                ->orWhere('issue_submitted_by', $user->id)
                 ->orWhere('issued_by', $user->id))
             ->latest('updated_at')
             ->latest('id');
@@ -120,7 +138,7 @@ class ContractRequestQueue
 
     /**
      * Whether the user takes part in one kind of request: as TL of a
-     * proposer, as Asman, as one who issues them (Laksdan) or forwards a DO
+     * proposer, as Asman, as one who issues them (Laksdan) or forwards them
      * (Rendan), or through a request waiting on or decided by them.
      *
      * @param  'amendment'|'delivery-order'  $kind
@@ -130,8 +148,8 @@ class ContractRequestQueue
         $amendments = $kind === 'amendment';
 
         return self::leadsExecution($user)
-            // Rendan, for a DO: every team leader may write its memo.
-            || (! $amendments && $user->isSupervisor())
+            // Rendan: every team leader may write its memo.
+            || $user->isSupervisor()
             || ($user->work_director_id !== null && $user->hasPermission(Permission::ApproveProposal))
             || User::query()->where('team_leader_id', $user->id)->exists()
             || ($amendments ? self::amendmentsAwaiting($user) : self::deliveryOrdersAwaiting($user))->exists()
@@ -195,18 +213,22 @@ class ContractRequestQueue
 
     /**
      * A step done by one side of the procurement team: everyone leading it,
-     * or the PIC of that side on the job.
+     * or the PIC appointed for the request, else the PIC of that side on the
+     * job.
      *
      * @template TModel of \Illuminate\Database\Eloquent\Model
      *
      * @param  Builder<TModel>  $query
      */
-    protected static function onSide(Builder $query, User $user, string $state, string $picColumn, bool $leadsSide): void
+    protected static function withPic(Builder $query, User $user, string $state, string $appointedColumn, string $jobColumn, bool $leadsSide): void
     {
         $query->orWhere(fn (Builder $step) => $step
             ->where('state', $state)
-            ->when(! $leadsSide, fn (Builder $mine) => $mine
-                ->whereHas('procurement', fn (Builder $procurement) => $procurement->where($picColumn, $user->id))));
+            ->when(! $leadsSide, fn (Builder $mine) => $mine->where(fn (Builder $pic) => $pic
+                ->where($appointedColumn, $user->id)
+                ->orWhere(fn (Builder $own) => $own
+                    ->whereNull($appointedColumn)
+                    ->whereHas('procurement', fn (Builder $procurement) => $procurement->where($jobColumn, $user->id))))));
     }
 
     /**

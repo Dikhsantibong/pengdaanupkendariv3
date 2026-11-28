@@ -12,6 +12,7 @@ use App\Models\DocumentType;
 use App\Models\Procurement;
 use App\Models\ProcurementAmendment;
 use App\Models\ProcurementAmendmentFile;
+use App\Models\ProcurementDocument;
 use App\Models\User;
 use App\Notifications\ProcurementMilestone;
 use App\Support\IndonesianNumber;
@@ -196,8 +197,7 @@ class AmendmentService
 
     /**
      * The TL or the Asman agrees, or returns the request. The Asman's
-     * agreement hands it to Laksdan, numbered on the Amd format in sequence
-     * across every contract (Laksdan may correct the number).
+     * agreement hands it to Rendan, who writes its Nota Dinas.
      */
     public function decide(ProcurementAmendment $amendment, User $reviewer, bool $approved, ?string $note = null): ProcurementAmendment
     {
@@ -212,21 +212,10 @@ class AmendmentService
         $next = match (true) {
             ! $approved => AmendmentState::Dikembalikan,
             $atTeamLeader && ! $final => AmendmentState::MenungguPersetujuanAsman,
-            default => AmendmentState::MenungguTlPengadaan,
+            default => AmendmentState::DiRendan,
         };
 
         DB::transaction(function () use ($amendment, $reviewer, $atTeamLeader, $final, $next, $note): void {
-            if ($next === AmendmentState::MenungguTlPengadaan && blank($amendment->number)) {
-                $format = ContractNumberFormat::forAmendments();
-
-                if ($format !== null) {
-                    // One at a time, so two amendments never draw one number.
-                    ContractNumberFormat::query()->whereKey($format->id)->lockForUpdate()->first();
-                    $amendment->number = $this->nextNumber($format);
-                    $amendment->contract_number_format_id = $format->id;
-                }
-            }
-
             $amendment->forceFill([
                 ...($atTeamLeader
                     ? ['tl_reviewed_at' => now(), 'tl_reviewed_by' => $reviewer->id]
@@ -235,7 +224,6 @@ class AmendmentService
                 ...($final ? ['director_reviewed_at' => now(), 'director_reviewed_by' => $reviewer->id] : []),
                 'state' => $next,
                 'review_note' => $note,
-                'amendment_date' => $amendment->amendment_date ?? ($next === AmendmentState::MenungguTlPengadaan ? now()->toDateString() : null),
             ])->save();
         });
 
@@ -254,7 +242,7 @@ class AmendmentService
                 default => ActivityType::AmandemenDisetujuiAsman,
             },
             Str::limit($approved
-                ? "Amandemen {$amendment->roman()} disetujui {$who}".($atTeamLeader && ! $final ? '.' : " dan diteruskan ke Laksdan dengan nomor {$amendment->number}.")
+                ? "Amandemen {$amendment->roman()} disetujui {$who}".($atTeamLeader && ! $final ? '.' : ' dan diteruskan ke Rendan.')
                 : "Amandemen {$amendment->roman()} dikembalikan oleh {$who}.".($note !== null ? " Catatan: {$note}" : ''), 250),
             ['amendment_id' => $amendment->id],
         );
@@ -274,13 +262,123 @@ class AmendmentService
     }
 
     /**
-     * Laksdan issues the amendment: its document is drawn from the template.
+     * Rendan hands the amendment, with its Nota Dinas, to Laksdan. The
+     * amendment number is drawn then, the next on the Amd format in
+     * sequence across every contract; Laksdan may correct it.
+     */
+    public function forward(ProcurementAmendment $amendment, User $actor): ProcurementAmendment
+    {
+        DB::transaction(function () use ($amendment, $actor): void {
+            if (blank($amendment->number)) {
+                $format = ContractNumberFormat::forAmendments();
+
+                if ($format !== null) {
+                    // One at a time, so two amendments never draw one number.
+                    ContractNumberFormat::query()->whereKey($format->id)->lockForUpdate()->first();
+                    $amendment->number = $this->nextNumber($format);
+                    $amendment->contract_number_format_id = $format->id;
+                }
+            }
+
+            $amendment->forceFill([
+                'state' => AmendmentState::MenungguTlPengadaan,
+                'amendment_date' => $amendment->amendment_date ?? now()->toDateString(),
+                'forwarded_at' => now(),
+                'forwarded_by' => $actor->id,
+            ])->save();
+        });
+
+        $this->procurements->recordActivity(
+            $amendment->procurement,
+            $actor,
+            ActivityType::AmandemenDiteruskanLaksdan,
+            "Nota Dinas {$amendment->rendan_memo_number} dibuat dan Amandemen {$amendment->roman()} diteruskan ke Laksdan dengan nomor {$amendment->number}.",
+            ['amendment_id' => $amendment->id],
+        );
+
+        $this->notifyNext($amendment);
+
+        return $amendment;
+    }
+
+    /**
+     * Laksdan submits the filled-in amendment to TL Pengadaan to issue.
+     */
+    public function submitIssue(ProcurementAmendment $amendment, User $actor): ProcurementAmendment
+    {
+        if ($amendment->procurement_document_id === null) {
+            $this->documents->generateAmendment($amendment, $actor);
+        }
+
+        $amendment->forceFill([
+            'state' => AmendmentState::MenungguTerbit,
+            'issue_submitted_at' => now(),
+            'issue_submitted_by' => $actor->id,
+            'issue_return_note' => null,
+        ])->save();
+
+        $this->procurements->recordActivity(
+            $amendment->procurement,
+            $actor,
+            ActivityType::AmandemenDiajukanTerbit,
+            "Amandemen {$amendment->roman()} nomor {$amendment->number} diajukan ke TL Pengadaan untuk diterbitkan.",
+            ['amendment_id' => $amendment->id],
+        );
+
+        $this->notifyNext($amendment);
+
+        return $amendment;
+    }
+
+    /**
+     * TL Pengadaan hands the amendment back to Laksdan to correct.
+     */
+    public function returnIssue(ProcurementAmendment $amendment, User $actor, ?string $note): ProcurementAmendment
+    {
+        $procurement = $amendment->procurement;
+
+        $amendment->forceFill([
+            'state' => AmendmentState::MenungguTlPengadaan,
+            'issue_return_note' => $note,
+        ])->save();
+
+        $this->procurements->recordActivity(
+            $procurement,
+            $actor,
+            ActivityType::AmandemenPenerbitanDikembalikan,
+            Str::limit("Amandemen {$amendment->roman()} dikembalikan TL Pengadaan ke PIC Pelaksana.".($note !== null ? " Catatan: {$note}" : ''), 250),
+            ['amendment_id' => $amendment->id],
+        );
+
+        $amendment->laksdanPic()?->notify(new ProcurementMilestone(
+            $procurement,
+            'Amandemen dikembalikan TL Pengadaan',
+            "Amandemen {$amendment->roman()} {$procurement->number} - {$procurement->name} dikembalikan untuk diperbaiki.".($note !== null ? " Catatan: {$note}" : ''),
+            'amandemen',
+        ));
+
+        return $amendment;
+    }
+
+    /**
+     * Draw (or redraw) the draft amendment document so Laksdan can inspect,
+     * refine, and print it for signing before publishing.
+     */
+    public function generateDraft(ProcurementAmendment $amendment, User $actor): ProcurementDocument
+    {
+        return $this->documents->generateAmendment($amendment, $actor);
+    }
+
+    /**
+     * Laksdan issues the amendment once its signed final document is uploaded.
      */
     public function issue(ProcurementAmendment $amendment, User $actor): ProcurementAmendment
     {
         $procurement = $amendment->procurement;
 
-        $this->documents->generateAmendment($amendment, $actor);
+        if ($amendment->procurement_document_id === null) {
+            $this->documents->generateAmendment($amendment, $actor);
+        }
 
         $amendment->forceFill([
             'state' => AmendmentState::Disetujui,
@@ -298,12 +396,94 @@ class AmendmentService
 
         $message = "Amandemen {$amendment->roman()} {$procurement->name} terbit dengan nomor {$amendment->number}.";
 
-        collect([$amendment->creator, $procurement->executor])
+        collect([$amendment->creator, $procurement->executor, $amendment->pic])
             ->filter()
             ->unique('id')
             ->each(fn (User $user) => $user->notify(new ProcurementMilestone($procurement, 'Amandemen terbit', $message, 'amandemen')));
 
         return $amendment;
+    }
+
+    /**
+     * Delete an amendment not issued yet, with its papers and the draft
+     * documents drawn for it. An issued amendment is part of the contract
+     * and is never deleted.
+     */
+    public function delete(ProcurementAmendment $amendment, User $actor): void
+    {
+        if ($amendment->state === AmendmentState::Disetujui) {
+            throw new \RuntimeException('Amandemen yang sudah terbit tidak dapat dihapus.');
+        }
+
+        $procurement = $amendment->procurement;
+        $roman = $amendment->roman();
+        $documents = ProcurementDocument::query()
+            ->where('procurement_amendment_id', $amendment->id)
+            ->orWhere('id', $amendment->procurement_document_id)
+            ->with('signedUploads')
+            ->get();
+        $paths = $amendment->files()->pluck('path')
+            ->merge($documents->flatMap(fn (ProcurementDocument $document) => $document->signedUploads->pluck('path')))
+            ->filter()
+            ->all();
+
+        DB::transaction(function () use ($amendment, $documents, $procurement, $actor, $roman): void {
+            $amendment->forceFill(['procurement_document_id' => null])->save();
+            $documents->each(fn (ProcurementDocument $document) => $document->delete());
+            $amendment->delete();
+
+            $this->procurements->recordActivity(
+                $procurement,
+                $actor,
+                ActivityType::Diperbarui,
+                "Amandemen {$roman} yang belum terbit dihapus.",
+            );
+        });
+
+        Storage::disk('local')->delete($paths);
+    }
+
+    /**
+     * Appoint the PIC Pelaksana who carries the amendment on, or clear it so
+     * the job's own PIC Pelaksana carries it on again.
+     */
+    public function assignPic(ProcurementAmendment $amendment, ?User $pic, User $actor, bool $rendan = false): ProcurementAmendment
+    {
+        $procurement = $amendment->procurement;
+        $column = $rendan ? 'rendan_pic' : 'pic';
+        $role = $rendan ? 'PIC Perencana' : 'PIC Pelaksana';
+
+        if ($amendment->getAttribute($column.'_id') === $pic?->id) {
+            return $amendment;
+        }
+
+        $amendment->forceFill([
+            $column.'_id' => $pic?->id,
+            $column.'_assigned_by' => $actor->id,
+            $column.'_assigned_at' => now(),
+        ])->save();
+
+        $this->procurements->recordActivity(
+            $procurement,
+            $actor,
+            ActivityType::PicDitunjuk,
+            $pic !== null
+                ? "{$pic->name} ditunjuk sebagai {$role} Amandemen {$amendment->roman()}."
+                : "{$role} Amandemen {$amendment->roman()} dikembalikan ke {$role} pengadaan.",
+            // An amendment runs during the execution, whichever side.
+            ['amendment_id' => $amendment->id, 'pic' => 'pelaksana'],
+        );
+
+        if ($pic !== null && $pic->is_active && ! $pic->is($actor)) {
+            $pic->notify(new ProcurementMilestone(
+                $procurement,
+                'Anda ditunjuk sebagai PIC amandemen',
+                "Anda ditunjuk {$actor->name} sebagai {$role} untuk melanjutkan Amandemen {$amendment->roman()} {$procurement->number} - {$procurement->name}.",
+                'amandemen',
+            ));
+        }
+
+        return $amendment->refresh();
     }
 
     /**
@@ -541,22 +721,27 @@ class AmendmentService
     protected function notifyNext(ProcurementAmendment $amendment): void
     {
         $procurement = $amendment->procurement;
-        $notification = new ProcurementMilestone(
-            $procurement,
-            $amendment->state === AmendmentState::MenungguTlPengadaan ? 'Terbitkan amandemen' : 'Amandemen menunggu persetujuan',
-            $amendment->state === AmendmentState::MenungguTlPengadaan
-                ? "Amandemen {$amendment->roman()} {$procurement->number} - {$procurement->name} disetujui Asman. Isi tanggal dan perubahan pasal, lalu terbitkan."
-                : "Amandemen {$amendment->roman()} {$procurement->number} - {$procurement->name} menunggu persetujuan Anda.",
-            'amandemen',
-        );
+        $label = "Amandemen {$amendment->roman()} {$procurement->number} - {$procurement->name}";
+        [$title, $message] = match ($amendment->state) {
+            AmendmentState::DiRendan => ['Buat Nota Dinas amandemen', "{$label} disetujui Asman. Isi dan unggah Nota Dinas, lalu teruskan ke Laksdan."],
+            AmendmentState::MenungguTlPengadaan => ['Lengkapi amandemen', "{$label} diteruskan ke Laksdan. Isi tanggal dan perubahan pasal, unggah dokumen final tervalidasi, lalu ajukan ke TL Pengadaan."],
+            AmendmentState::MenungguTerbit => ['Terbitkan amandemen', "{$label} diajukan untuk diterbitkan."],
+            default => ['Amandemen menunggu persetujuan', "{$label} menunggu persetujuan Anda."],
+        };
+        $notification = new ProcurementMilestone($procurement, $title, $message, 'amandemen');
 
         $recipients = match ($amendment->state) {
             AmendmentState::MenungguPersetujuanTl => collect([$this->teamLeaderOf($amendment)]),
             AmendmentState::MenungguPersetujuanAsman => $this->asmanLevelDeciders($amendment),
-            // Laksdan: the execution PIC, or TL Pengadaan when none is appointed.
-            AmendmentState::MenungguTlPengadaan => $procurement->executor !== null
-                ? collect([$procurement->executor])
+            // Rendan: the appointed or planning PIC, or TL ICC when none.
+            AmendmentState::DiRendan => $amendment->rendanPicUser() !== null
+                ? collect([$amendment->rendanPicUser()])
+                : User::query()->active()->withRole([UserRole::TeamLeaderIcc])->get(),
+            // Laksdan: the appointed or execution PIC, or TL Pengadaan when none.
+            AmendmentState::MenungguTlPengadaan => $amendment->laksdanPic() !== null
+                ? collect([$amendment->laksdanPic()])
                 : User::query()->active()->withRole([UserRole::TeamLeaderPengadaan])->get(),
+            AmendmentState::MenungguTerbit => User::query()->active()->withRole([UserRole::TeamLeaderPengadaan])->get(),
             default => collect(),
         };
 

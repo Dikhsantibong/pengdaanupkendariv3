@@ -58,12 +58,14 @@ export function RequestProgress({
  */
 export function RequestDocumentActions({
     document,
+    previewLabel = 'Preview PDF',
 }: {
     document: {
         preview_url: string;
         edit_url: string;
         download_url?: string;
     };
+    previewLabel?: string;
 }) {
     return (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -74,7 +76,7 @@ export function RequestDocumentActions({
                     rel="noopener noreferrer"
                 >
                     <Eye className="size-3.5" />
-                    Preview PDF
+                    {previewLabel}
                 </a>
             </Button>
             {document.download_url && (

@@ -37,6 +37,7 @@ use App\Support\MasterDataOptions;
 use App\Support\ProcurementFilters;
 use App\Support\ProposalDocuments;
 use App\Support\RoleDashboard;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -458,6 +459,10 @@ class ProcurementController extends Controller
                 ->all(),
             // The Amandemen tab: every amendment of the contract, oldest first.
             'amendments' => $this->amendmentsPayload($procurement, $user),
+            // Who TL Pengadaan / TL ICC may appoint to carry a DO or an
+            // amendment on at Laksdan / Rendan.
+            'amendmentPicOptions' => $user->hasPermission(Permission::AssignExecutor) ? MasterDataOptions::executors() : [],
+            'requestPlannerOptions' => $user->hasPermission(Permission::AssignPlanner) ? MasterDataOptions::planners() : [],
             // The contract's articles, which Laksdan picks the changed ones
             // from; only read while an amendment waits on Laksdan.
             'amendmentArticles' => $procurement->amendments()->where('state', AmendmentState::MenungguTlPengadaan->value)->exists()
@@ -515,8 +520,9 @@ class ProcurementController extends Controller
     protected function deliveryOrdersPayload(Procurement $procurement, User $user): array
     {
         $orders = $procurement->deliveryOrders()
-            ->with(['items', 'creator', 'teamLeaderReviewer', 'directorReviewer', 'forwarder', 'issuer', 'document'])
-            ->get();
+            ->with(['items', 'creator', 'teamLeaderReviewer', 'directorReviewer', 'forwarder', 'issuer', 'document', 'pic', 'picAssigner', 'rendanPic', 'rendanPicAssigner', 'issueSubmitter', 'supportingFileUploader'])
+            ->get()
+            ->each(fn (ProcurementDeliveryOrder $order) => $order->setRelation('procurement', $procurement));
 
         return [
             // Whether the contract document exists, which DOs wait for.
@@ -541,8 +547,25 @@ class ProcurementController extends Controller
                     'name' => $order->request_file_name,
                     'url' => route('procurements.delivery-orders.request-file', [$procurement, $order]),
                 ],
+                // The proposer's Lampiran Pendukung, asked for with the request.
+                'supporting_file' => $order->supporting_file_path === null ? null : [
+                    'name' => $order->supporting_file_name,
+                    'uploaded_by' => $order->supportingFileUploader?->name,
+                    'uploaded_at' => $order->supporting_file_uploaded_at?->toDateTimeString(),
+                    'url' => route('procurements.delivery-orders.supporting-file', [$procurement, $order]),
+                ],
                 'do_memo_number' => $order->do_memo_number,
                 'do_memo_date' => $order->do_memo_date?->toDateString(),
+                // Rendan's Nota Dinas DO, filed.
+                'do_memo_file' => $order->do_memo_file_path === null ? null : [
+                    'name' => $order->do_memo_file_name,
+                    'url' => route('procurements.delivery-orders.memo-file', [$procurement, $order]),
+                ],
+                // Who carries it on at Rendan and Laksdan.
+                'rendan_pic' => $this->requestPic($order->rendanPicUser(), $order->rendan_pic_id, $order->rendanPicAssigner, $order->rendan_pic_assigned_at),
+                'pic' => $this->requestPic($order->laksdanPic(), $order->pic_id, $order->picAssigner, $order->pic_assigned_at),
+                // Why TL Pengadaan handed it back to Laksdan.
+                'issue_return_note' => $order->issue_return_note,
                 'number' => $order->number,
                 'order_date' => $order->order_date?->toDateString(),
                 'contract_date' => $order->contract_date?->toDateString(),
@@ -568,7 +591,8 @@ class ProcurementController extends Controller
                     $order->tl_reviewed_at === null ? null : ['label' => 'Disetujui TL', 'by' => $order->teamLeaderReviewer?->name, 'at' => $order->tl_reviewed_at->toDateTimeString()],
                     $order->director_reviewed_at === null ? null : ['label' => 'Disetujui Asman', 'by' => $order->directorReviewer?->name, 'at' => $order->director_reviewed_at->toDateTimeString()],
                     $order->forwarded_at === null ? null : ['label' => 'Diteruskan Rendan ke Laksdan', 'by' => $order->forwarder?->name, 'at' => $order->forwarded_at->toDateTimeString()],
-                    $order->issued_at === null ? null : ['label' => 'DO diterbitkan Laksdan', 'by' => $order->issuer?->name, 'at' => $order->issued_at->toDateTimeString()],
+                    $order->issue_submitted_at === null ? null : ['label' => 'Diajukan Laksdan ke TL Pengadaan', 'by' => $order->issueSubmitter?->name, 'at' => $order->issue_submitted_at->toDateTimeString()],
+                    $order->issued_at === null ? null : ['label' => 'DO diterbitkan TL Pengadaan', 'by' => $order->issuer?->name, 'at' => $order->issued_at->toDateTimeString()],
                 ])),
                 'document' => $order->document === null ? null : [
                     'id' => $order->document->id,
@@ -580,16 +604,39 @@ class ProcurementController extends Controller
                 'missing' => match (true) {
                     $order->state->isEditable() => $order->missingRequest(),
                     $order->state === DeliveryOrderState::DiRendan => $order->missingMemo(),
-                    $order->state === DeliveryOrderState::DiLaksdan => $order->missingIssue(),
+                    in_array($order->state, [DeliveryOrderState::DiLaksdan, DeliveryOrderState::MenungguTerbit], true) => $order->missingIssue(),
                     default => [],
                 },
                 'can' => [
                     'request' => $user->can('updateDeliveryOrderRequest', [$procurement, $order]),
                     'decide' => $user->can('decideDeliveryOrder', [$procurement, $order]),
                     'forward' => $user->can('forwardDeliveryOrder', [$procurement, $order]),
+                    // Laksdan fills it in and submits it to TL Pengadaan.
                     'issue' => $user->can('issueDeliveryOrder', [$procurement, $order]),
+                    // TL Pengadaan issues it or hands it back.
+                    'publish' => $user->can('publishDeliveryOrder', [$procurement, $order]),
+                    'assign_pic' => $user->can('assignDeliveryOrderPic', [$procurement, $order]),
+                    'assign_rendan_pic' => $user->can('assignDeliveryOrderRendanPic', [$procurement, $order]),
+                    'delete' => $user->can('deleteDeliveryOrder', [$procurement, $order]),
                 ],
             ])->all(),
+        ];
+    }
+
+    /**
+     * Who carries a DO or an amendment on at one step, as the tabs show it:
+     * the PIC appointed for it, else the job's own.
+     *
+     * @return array{id: int|null, name: string|null, appointed: bool, assigned_by: string|null, assigned_at: string|null}
+     */
+    protected function requestPic(?User $current, ?int $appointedId, ?User $assigner, ?CarbonInterface $assignedAt): array
+    {
+        return [
+            'id' => $appointedId,
+            'name' => $current?->name,
+            'appointed' => $appointedId !== null,
+            'assigned_by' => $assigner?->name,
+            'assigned_at' => $assignedAt?->toDateTimeString(),
         ];
     }
 
@@ -602,77 +649,116 @@ class ProcurementController extends Controller
     protected function amendmentsPayload(Procurement $procurement, User $user): array
     {
         return $procurement->amendments()
-            ->with(['changedArticles', 'files.uploadedBy', 'creator', 'teamLeaderReviewer', 'directorReviewer', 'reviewer', 'issuer', 'document'])
+            ->with(['changedArticles', 'files.uploadedBy', 'creator', 'teamLeaderReviewer', 'directorReviewer', 'reviewer', 'issuer', 'document', 'pic', 'picAssigner', 'rendanPic', 'rendanPicAssigner', 'forwarder', 'issueSubmitter'])
             ->get()
-            ->map(fn (ProcurementAmendment $amendment): array => [
-                'id' => $amendment->id,
-                'sequence' => $amendment->sequence,
-                'roman' => $amendment->roman(),
-                'number' => $amendment->number,
-                'state' => $amendment->state->value,
-                'state_label' => $amendment->state->label(),
-                'amendment_date' => $amendment->amendment_date?->toDateString(),
-                'contract_date' => $amendment->contract_date?->toDateString(),
-                'meeting_date' => $amendment->meeting_date?->toDateString(),
-                'memo_number' => $amendment->memo_number,
-                'memo_date' => $amendment->memo_date?->toDateString(),
-                'request_number' => $amendment->request_number,
-                'request_date' => $amendment->request_date?->toDateString(),
-                'created_by' => $amendment->creator?->name,
-                'submitted_at' => $amendment->submitted_at?->toDateTimeString(),
-                'review_note' => $amendment->review_note,
-                'revision' => $amendment->revision,
-                'decisions' => array_values(array_filter([
-                    $amendment->tl_reviewed_at === null ? null : ['level' => 'TL', 'by' => $amendment->teamLeaderReviewer?->name, 'at' => $amendment->tl_reviewed_at->toDateTimeString()],
-                    $amendment->director_reviewed_at === null ? null : ['level' => 'Asman', 'by' => $amendment->directorReviewer?->name, 'at' => $amendment->director_reviewed_at->toDateTimeString()],
-                    $amendment->reviewed_at === null ? null : ['level' => 'TL Pengadaan', 'by' => $amendment->reviewer?->name, 'at' => $amendment->reviewed_at->toDateTimeString()],
-                    $amendment->issued_at === null ? null : ['level' => 'Diterbitkan Laksdan', 'by' => $amendment->issuer?->name, 'at' => $amendment->issued_at->toDateTimeString()],
-                ])),
-                'changes' => $amendment->changedArticles->map(fn ($change): array => [
-                    'article' => $change->article,
-                    'original_text' => $change->original_text,
-                    'new_text' => $change->new_text,
-                ])->values()->all(),
-                // The papers asked for, plus an attendance list filed before
-                // it stopped being asked for.
-                'files' => collect(AmendmentFileKind::cases())
-                    ->filter(fn (AmendmentFileKind $kind): bool => in_array($kind, AmendmentFileKind::asked(), true)
-                        || $amendment->files->contains('kind', $kind))
-                    ->sortBy(fn (AmendmentFileKind $kind): int => (int) array_search($kind, [...AmendmentFileKind::asked(), AmendmentFileKind::DaftarHadir], true))
-                    ->values()
-                    ->map(function (AmendmentFileKind $kind) use ($amendment, $procurement): array {
-                        $file = $amendment->files->where('kind', $kind)->last();
+            ->map(function (ProcurementAmendment $amendment) use ($procurement, $user): array {
+                $validated = $amendment->validatedDocument();
+                $memoFile = $amendment->rendanMemoFile();
+                $amendment->setRelation('procurement', $procurement);
+                $laksdan = $amendment->laksdanPic();
 
-                        return [
-                            'kind' => $kind->value,
-                            'label' => $kind->label(),
-                            'required' => $kind->isRequired(),
-                            'file' => $file === null ? null : [
-                                'name' => $file->file_name,
-                                'size' => $file->size,
-                                'uploaded_by' => $file->uploadedBy?->name,
-                                'uploaded_at' => $file->created_at?->toDateTimeString(),
-                                'url' => route('procurements.amendments.file', [$procurement, $amendment, $file]),
-                            ],
-                        ];
-                    })->all(),
-                'document' => $amendment->document === null ? null : [
-                    'id' => $amendment->document->id,
-                    'title' => $amendment->document->title,
-                    'edit_url' => route('procurements.documents.edit', [$procurement, $amendment->document]),
-                    'preview_url' => route('procurements.documents.show', [$procurement, $amendment->document, 'preview' => 1]),
-                ],
-                'missing' => match (true) {
-                    $amendment->state->isEditable() => $amendment->missingRequest(),
-                    $amendment->state === AmendmentState::MenungguTlPengadaan => $amendment->missingIssue(),
-                    default => [],
-                },
-                'can' => [
-                    'update' => $user->can('updateAmendment', [$procurement, $amendment]),
-                    'decide' => $user->can('decideAmendment', [$procurement, $amendment]),
-                    'issue' => $user->can('issueAmendment', [$procurement, $amendment]),
-                ],
-            ])
+                return [
+                    'id' => $amendment->id,
+                    'sequence' => $amendment->sequence,
+                    'roman' => $amendment->roman(),
+                    'number' => $amendment->number,
+                    'state' => $amendment->state->value,
+                    'state_label' => $amendment->state->label(),
+                    'amendment_date' => $amendment->amendment_date?->toDateString(),
+                    'contract_date' => $amendment->contract_date?->toDateString(),
+                    'meeting_date' => $amendment->meeting_date?->toDateString(),
+                    'memo_number' => $amendment->memo_number,
+                    'memo_date' => $amendment->memo_date?->toDateString(),
+                    'request_number' => $amendment->request_number,
+                    'request_date' => $amendment->request_date?->toDateString(),
+                    'created_by' => $amendment->creator?->name,
+                    'submitted_at' => $amendment->submitted_at?->toDateTimeString(),
+                    'review_note' => $amendment->review_note,
+                    'revision' => $amendment->revision,
+                    'decisions' => array_values(array_filter([
+                        $amendment->tl_reviewed_at === null ? null : ['level' => 'TL', 'by' => $amendment->teamLeaderReviewer?->name, 'at' => $amendment->tl_reviewed_at->toDateTimeString()],
+                        $amendment->director_reviewed_at === null ? null : ['level' => 'Asman', 'by' => $amendment->directorReviewer?->name, 'at' => $amendment->director_reviewed_at->toDateTimeString()],
+                        $amendment->reviewed_at === null ? null : ['level' => 'TL Pengadaan', 'by' => $amendment->reviewer?->name, 'at' => $amendment->reviewed_at->toDateTimeString()],
+                        $amendment->forwarded_at === null ? null : ['level' => 'Diteruskan Rendan', 'by' => $amendment->forwarder?->name, 'at' => $amendment->forwarded_at->toDateTimeString()],
+                        $amendment->issue_submitted_at === null ? null : ['level' => 'Diajukan Laksdan', 'by' => $amendment->issueSubmitter?->name, 'at' => $amendment->issue_submitted_at->toDateTimeString()],
+                        $amendment->issued_at === null ? null : ['level' => 'Diterbitkan TL Pengadaan', 'by' => $amendment->issuer?->name, 'at' => $amendment->issued_at->toDateTimeString()],
+                    ])),
+                    'changes' => $amendment->changedArticles->map(fn ($change): array => [
+                        'article' => $change->article,
+                        'original_text' => $change->original_text,
+                        'new_text' => $change->new_text,
+                    ])->values()->all(),
+                    // The proposer papers asked for, plus an attendance list filed before
+                    // it stopped being asked for (final validated doc has its own field).
+                    'files' => collect(AmendmentFileKind::cases())
+                        ->filter(fn (AmendmentFileKind $kind): bool => $kind->isRequestPaper()
+                            && (in_array($kind, AmendmentFileKind::asked(), true)
+                                || $amendment->files->contains('kind', $kind)))
+                        ->sortBy(fn (AmendmentFileKind $kind): int => (int) array_search($kind, [...AmendmentFileKind::asked(), AmendmentFileKind::DaftarHadir], true))
+                        ->values()
+                        ->map(function (AmendmentFileKind $kind) use ($amendment, $procurement): array {
+                            $file = $amendment->files->where('kind', $kind)->last();
+
+                            return [
+                                'kind' => $kind->value,
+                                'label' => $kind->label(),
+                                'required' => $kind->isRequired(),
+                                'file' => $file === null ? null : [
+                                    'name' => $file->file_name,
+                                    'size' => $file->size,
+                                    'uploaded_by' => $file->uploadedBy?->name,
+                                    'uploaded_at' => $file->created_at?->toDateTimeString(),
+                                    'url' => route('procurements.amendments.file', [$procurement, $amendment, $file]),
+                                ],
+                            ];
+                        })->all(),
+                    'validated_document' => $validated === null ? null : [
+                        'name' => $validated->file_name,
+                        'size' => $validated->size,
+                        'uploaded_by' => $validated->uploadedBy?->name,
+                        'uploaded_at' => $validated->created_at?->toDateTimeString(),
+                        'url' => route('procurements.amendments.file', [$procurement, $amendment, $validated]),
+                    ],
+                    // Rendan's Nota Dinas: its number, date and scan.
+                    'rendan_memo_number' => $amendment->rendan_memo_number,
+                    'rendan_memo_date' => $amendment->rendan_memo_date?->toDateString(),
+                    'rendan_memo_file' => $memoFile === null ? null : [
+                        'name' => $memoFile->file_name,
+                        'url' => route('procurements.amendments.file', [$procurement, $amendment, $memoFile]),
+                    ],
+                    'rendan_pic' => $this->requestPic($amendment->rendanPicUser(), $amendment->rendan_pic_id, $amendment->rendanPicAssigner, $amendment->rendan_pic_assigned_at),
+                    // Why TL Pengadaan handed it back to Laksdan.
+                    'issue_return_note' => $amendment->issue_return_note,
+                    'document' => $amendment->document === null ? null : [
+                        'id' => $amendment->document->id,
+                        'title' => $amendment->document->title,
+                        'edit_url' => route('procurements.documents.edit', [$procurement, $amendment->document]),
+                        'preview_url' => route('procurements.documents.show', [$procurement, $amendment->document, 'preview' => 1]),
+                        'download_url' => route('procurements.documents.show', [$procurement, $amendment->document]),
+                    ],
+                    'missing' => match (true) {
+                        $amendment->state->isEditable() => $amendment->missingRequest(),
+                        $amendment->state === AmendmentState::DiRendan => $amendment->missingMemo(),
+                        in_array($amendment->state, [AmendmentState::MenungguTlPengadaan, AmendmentState::MenungguTerbit], true) => $amendment->missingIssue(),
+                        default => [],
+                    },
+                    // Who carries it on at Laksdan: the PIC TL Pengadaan
+                    // appointed, else the job's own PIC Pelaksana.
+                    'pic' => $this->requestPic($laksdan, $amendment->pic_id, $amendment->picAssigner, $amendment->pic_assigned_at),
+                    'can' => [
+                        'update' => $user->can('updateAmendment', [$procurement, $amendment]),
+                        'decide' => $user->can('decideAmendment', [$procurement, $amendment]),
+                        'forward' => $user->can('forwardAmendment', [$procurement, $amendment]),
+                        // Laksdan fills it in and submits it to TL Pengadaan.
+                        'issue' => $user->can('issueAmendment', [$procurement, $amendment]),
+                        // TL Pengadaan issues it or hands it back.
+                        'publish' => $user->can('publishAmendment', [$procurement, $amendment]),
+                        'assign_pic' => $user->can('assignAmendmentPic', [$procurement, $amendment]),
+                        'assign_rendan_pic' => $user->can('assignAmendmentRendanPic', [$procurement, $amendment]),
+                        'delete' => $user->can('deleteAmendment', [$procurement, $amendment]),
+                    ],
+                ];
+            })
             ->all();
     }
 

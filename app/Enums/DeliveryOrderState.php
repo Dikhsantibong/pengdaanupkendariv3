@@ -7,7 +7,8 @@ namespace App\Enums;
  *
  * The proposer requests it, their TL and the division's Asman agree, the
  * planning side (Rendan) adds its Nota Dinas DO and hands it to the
- * execution side (Laksdan), who dates, numbers and issues it.
+ * execution side (Laksdan), who fills it in and submits it to TL Pengadaan,
+ * who issues it.
  */
 enum DeliveryOrderState: string
 {
@@ -16,6 +17,7 @@ enum DeliveryOrderState: string
     case MenungguPersetujuanAsman = 'menunggu_persetujuan_asman';
     case DiRendan = 'di_rendan';
     case DiLaksdan = 'di_laksdan';
+    case MenungguTerbit = 'menunggu_terbit';
     case Terbit = 'terbit';
     case Dikembalikan = 'dikembalikan';
 
@@ -30,7 +32,8 @@ enum DeliveryOrderState: string
             // The Asman, or the TL leading K3 KAM / Lingkungan.
             self::MenungguPersetujuanAsman => 'Menunggu Persetujuan Direksi Pekerjaan',
             self::DiRendan => 'Di Rendan (Nota Dinas DO)',
-            self::DiLaksdan => 'Di Laksdan (Penerbitan DO)',
+            self::DiLaksdan => 'Di Laksdan (Input DO)',
+            self::MenungguTerbit => 'Menunggu Terbit (TL Pengadaan)',
             self::Terbit => 'DO Terbit',
             self::Dikembalikan => 'Dikembalikan ke Pengusul',
         };

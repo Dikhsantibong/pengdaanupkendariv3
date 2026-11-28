@@ -60,6 +60,17 @@ import { applyContractItemPaste } from '@/lib/item-grid-paste';
 import { cn } from '@/lib/utils';
 import procurements from '@/routes/procurements';
 import {
+    RequestPaperRow,
+    RequestPicCard,
+    ReturnedToLaksdanNote,
+    ReturnToLaksdanForm,
+} from './request-flow';
+import type {
+    RequestFileLink,
+    RequestPic,
+    RequestPicOption,
+} from './request-flow';
+import {
     DetailToggle,
     RequestDocumentActions,
     RequestProgress,
@@ -93,6 +104,20 @@ export type DeliveryOrder = {
     request_memo_number: string | null;
     request_memo_date: string | null;
     request_file: { name: string; url: string } | null;
+    /** Rendan's Nota Dinas DO, filed. */
+    do_memo_file?: RequestFileLink | null;
+    /** Who carries it on at Rendan and at Laksdan. */
+    rendan_pic?: RequestPic;
+    pic?: RequestPic;
+    /** Why TL Pengadaan handed it back to Laksdan. */
+    issue_return_note?: string | null;
+    /** The proposer's Lampiran Pendukung, asked for with the request. */
+    supporting_file?: {
+        name: string;
+        url: string;
+        uploaded_by?: string | null;
+        uploaded_at?: string | null;
+    } | null;
     do_memo_number: string | null;
     do_memo_date: string | null;
     number: string | null;
@@ -120,7 +145,14 @@ export type DeliveryOrder = {
         request: boolean;
         decide: boolean;
         forward: boolean;
+        /** Laksdan fills it in and submits it to TL Pengadaan. */
         issue: boolean;
+        /** TL Pengadaan issues it or hands it back. */
+        publish?: boolean;
+        assign_pic?: boolean;
+        assign_rendan_pic?: boolean;
+        /** Not issued yet: its requester, TL Pengadaan or the admin. */
+        delete?: boolean;
     };
 };
 
@@ -137,7 +169,15 @@ const STATE_TONE: Record<string, string> = {
 };
 
 /** The steps of a DO, and where each state stands among them. */
-const DO_STEPS = ['Pengusul', 'TL', 'Asman', 'Rendan', 'Laksdan', 'Terbit'];
+const DO_STEPS = [
+    'Pengusul',
+    'TL',
+    'Asman',
+    'Rendan',
+    'Laksdan',
+    'TL Pengadaan',
+    'Terbit',
+];
 const DO_STEP_OF: Record<string, number> = {
     draft: 0,
     dikembalikan: 0,
@@ -145,6 +185,7 @@ const DO_STEP_OF: Record<string, number> = {
     menunggu_persetujuan_asman: 2,
     di_rendan: 3,
     di_laksdan: 4,
+    menunggu_terbit: 5,
     terbit: DO_STEPS.length,
 };
 
@@ -153,7 +194,8 @@ const actionable = (order: DeliveryOrder): boolean =>
     order.can.request ||
     order.can.decide ||
     order.can.forward ||
-    order.can.issue;
+    order.can.issue ||
+    order.can.publish === true;
 
 /** What the user is to do on a DO, in a word and in a sentence. */
 function taskOf(
@@ -167,7 +209,7 @@ function taskOf(
               }
             : {
                   action: 'Lengkapi',
-                  detail: 'Isi Nota Dinas usulan dan pilih item dari daftar harga kontrak, unggah nota dinasnya, lalu ajukan.',
+                  detail: 'Isi Nota Dinas usulan dan pilih item dari daftar harga kontrak, unggah nota dinas dan Lampiran Pendukung, lalu ajukan.',
               };
     }
 
@@ -181,14 +223,21 @@ function taskOf(
     if (order.can.forward) {
         return {
             action: 'Proses',
-            detail: 'Isi Nota Dinas DO, lalu teruskan ke Laksdan.',
+            detail: 'Isi nomor dan tanggal Nota Dinas DO, unggah dokumennya, lalu teruskan ke Laksdan.',
         };
     }
 
     if (order.can.issue) {
         return {
+            action: 'Lengkapi',
+            detail: 'Lengkapi nomor, tanggal, dan syarat penyerahan DO, lalu ajukan ke TL Pengadaan.',
+        };
+    }
+
+    if (order.can.publish) {
+        return {
             action: 'Terbitkan',
-            detail: 'Lengkapi nomor, tanggal, dan syarat penyerahan DO, periksa dokumennya, lalu terbitkan.',
+            detail: 'Periksa data dan dokumen DO, lalu terbitkan atau kembalikan ke PIC Pelaksana.',
         };
     }
 
@@ -221,6 +270,8 @@ export function DeliveryOrderTab({
     canStart,
     canManageItems,
     contractValue = null,
+    picOptions = [],
+    plannerOptions = [],
 }: {
     procurementId: number;
     data: DeliveryOrders;
@@ -228,6 +279,10 @@ export function DeliveryOrderTab({
     canManageItems: boolean;
     /** The contract's value (after negotiation), if known. */
     contractValue?: number | null;
+    /** Who TL Pengadaan may appoint as a DO's PIC Pelaksana. */
+    picOptions?: RequestPicOption[];
+    /** Who TL ICC may appoint as a DO's PIC Perencana. */
+    plannerOptions?: RequestPicOption[];
 }) {
     const scope = `do:${procurementId}`;
     const [starting, setStarting] = useState(false);
@@ -384,6 +439,30 @@ export function DeliveryOrderTab({
                                 order={order}
                                 highlighted={order.id === first?.id}
                                 onOpen={() => open(order.id)}
+                                onDelete={() => {
+                                    if (
+                                        !window.confirm(
+                                            `Hapus DO ke-${order.sequence}? Permohonan, rincian, berkas unggahan, dan draf dokumennya ikut terhapus dan tidak dapat dikembalikan.`,
+                                        )
+                                    ) {
+                                        return;
+                                    }
+
+                                    router.delete(
+                                        procurements.deliveryOrders.destroy({
+                                            procurement: procurementId,
+                                            order: order.id,
+                                        }).url,
+                                        {
+                                            preserveScroll: true,
+                                            onSuccess: () => {
+                                                if (openId === order.id) {
+                                                    open(null);
+                                                }
+                                            },
+                                        },
+                                    );
+                                }}
                             />
                         ))}
                     </ul>
@@ -410,6 +489,8 @@ export function DeliveryOrderTab({
                             order={openOrder}
                             contractItems={data.contract_items}
                             remaining={remainingFor(openOrder)}
+                            picOptions={picOptions}
+                            plannerOptions={plannerOptions}
                         />
                     )}
                 </SheetContent>
@@ -423,10 +504,12 @@ function OrderRow({
     order,
     highlighted,
     onOpen,
+    onDelete,
 }: {
     order: DeliveryOrder;
     highlighted: boolean;
     onOpen: () => void;
+    onDelete: () => void;
 }) {
     const task = taskOf(order);
 
@@ -505,7 +588,7 @@ function OrderRow({
                     {task?.action ?? 'Lihat'}
                     {task === null && <ChevronRight className="size-3.5" />}
                 </Button>
-                {order.document && (
+                {(order.document || order.can.delete) && (
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                             <Button
@@ -518,28 +601,41 @@ function OrderRow({
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                            <DropdownMenuItem asChild>
-                                <a
-                                    href={order.document.preview_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                            {order.document && (
+                                <>
+                                    <DropdownMenuItem asChild>
+                                        <a
+                                            href={order.document.preview_url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                        >
+                                            <Eye className="size-4" />
+                                            Pratinjau PDF
+                                        </a>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem asChild>
+                                        <a href={order.document.download_url}>
+                                            <Download className="size-4" />
+                                            Unduh PDF
+                                        </a>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem asChild>
+                                        <a href={order.document.edit_url}>
+                                            <Pencil className="size-4" />
+                                            Edit dokumen
+                                        </a>
+                                    </DropdownMenuItem>
+                                </>
+                            )}
+                            {order.can.delete && (
+                                <DropdownMenuItem
+                                    className="text-destructive focus:text-destructive"
+                                    onSelect={onDelete}
                                 >
-                                    <Eye className="size-4" />
-                                    Pratinjau PDF
-                                </a>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem asChild>
-                                <a href={order.document.download_url}>
-                                    <Download className="size-4" />
-                                    Unduh PDF
-                                </a>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem asChild>
-                                <a href={order.document.edit_url}>
-                                    <Pencil className="size-4" />
-                                    Edit dokumen
-                                </a>
-                            </DropdownMenuItem>
+                                    <Trash2 className="size-4" />
+                                    Hapus DO
+                                </DropdownMenuItem>
+                            )}
                         </DropdownMenuContent>
                     </DropdownMenu>
                 )}
@@ -582,12 +678,16 @@ function OrderPanel({
     order,
     contractItems,
     remaining,
+    picOptions,
+    plannerOptions,
 }: {
     procurementId: number;
     order: DeliveryOrder;
     contractItems: ContractItem[];
     /** What is left of the contract's value for this DO, if known. */
     remaining: number | null;
+    picOptions: RequestPicOption[];
+    plannerOptions: RequestPicOption[];
 }) {
     const args = { procurement: procurementId, order: order.id };
     const [details, setDetails] = useState(false);
@@ -634,6 +734,35 @@ function OrderPanel({
                     </p>
                 )}
 
+                {order.state !== 'terbit' && (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                        <RequestPicCard
+                            title="PIC Perencana (Rendan)"
+                            fallback="PIC Perencana pengadaan"
+                            pic={order.rendan_pic}
+                            canAssign={order.can.assign_rendan_pic === true}
+                            options={plannerOptions}
+                            url={procurements.deliveryOrders.pic(args).url}
+                            extra={{ rendan: true }}
+                        />
+                        <RequestPicCard
+                            title="PIC Pelaksana (Laksdan)"
+                            fallback="PIC Pelaksana pengadaan"
+                            pic={order.pic}
+                            canAssign={order.can.assign_pic === true}
+                            options={picOptions}
+                            url={procurements.deliveryOrders.pic(args).url}
+                            extra={{ rendan: false }}
+                        />
+                    </div>
+                )}
+
+                {order.can.issue && (
+                    <ReturnedToLaksdanNote
+                        note={order.issue_return_note ?? null}
+                    />
+                )}
+
                 {order.state === 'dikembalikan' && order.review_note && (
                     <p className="flex items-start gap-1.5 rounded-sm border border-destructive/40 bg-destructive/5 p-2.5 text-xs">
                         <RotateCcw className="mt-0.5 size-3.5 shrink-0 text-destructive" />
@@ -667,10 +796,23 @@ function OrderPanel({
                 {order.can.forward && (
                     <>
                         {foldedSummary()}
-                        <PanelSection number={++section} title="Nota Dinas DO">
+                        <PanelSection
+                            number={++section}
+                            title="Nota Dinas DO"
+                            hint="Isi nomor dan tanggal, simpan, lalu unggah dokumen nota dinasnya."
+                        >
                             <MemoForm
                                 procurementId={procurementId}
                                 order={order}
+                            />
+                            <RequestPaperRow
+                                label="Dokumen Nota Dinas DO"
+                                required
+                                file={order.do_memo_file ?? null}
+                                uploadUrl={
+                                    procurements.deliveryOrders.uploadMemo(args)
+                                        .url
+                                }
                             />
                         </PanelSection>
                     </>
@@ -721,13 +863,43 @@ function OrderPanel({
                 )}
 
                 {order.can.issue && (
-                    <PanelSection number={++section} title="Terbitkan">
+                    <PanelSection
+                        number={++section}
+                        title="Ajukan ke TL Pengadaan"
+                    >
                         <ActionBar
                             missing={order.missing}
-                            label="Terbitkan DO"
-                            url={procurements.deliveryOrders.issue(args).url}
+                            label="Ajukan ke TL Pengadaan"
+                            url={
+                                procurements.deliveryOrders.submitIssue(args)
+                                    .url
+                            }
                         />
                     </PanelSection>
+                )}
+
+                {order.can.publish && (
+                    <>
+                        <PanelSection number={++section} title="Periksa DO">
+                            <Summary order={order} />
+                        </PanelSection>
+                        <PanelSection number={++section} title="Terbitkan">
+                            <ActionBar
+                                missing={order.missing}
+                                label="Terbitkan DO"
+                                url={
+                                    procurements.deliveryOrders.issue(args).url
+                                }
+                            />
+                            <ReturnToLaksdanForm
+                                url={
+                                    procurements.deliveryOrders.returnIssue(
+                                        args,
+                                    ).url
+                                }
+                            />
+                        </PanelSection>
+                    </>
                 )}
 
                 {order.can.decide && (
@@ -1156,7 +1328,8 @@ function RequestWizard({
     const memoDone = Boolean(
         order.request_memo_number &&
         order.request_memo_date &&
-        order.request_file,
+        order.request_file &&
+        order.supporting_file,
     );
     const done = [itemsDone, memoDone, false];
     const [step, setStepState] = useState<number>(
@@ -1311,6 +1484,11 @@ function RequestWizard({
                         </div>
                     </div>
                     <RequestFile procurementId={procurementId} order={order} />
+                    <RequestFile
+                        procurementId={procurementId}
+                        order={order}
+                        supporting
+                    />
                     <div className="flex justify-between gap-2">
                         <Button
                             type="button"
@@ -1370,35 +1548,53 @@ function RequestWizard({
     );
 }
 
-/** The scan of the Nota Dinas usulan. */
+/**
+ * The scan of the Nota Dinas usulan, or (supporting) Laksdan's Lampiran
+ * Pendukung asked for before issuing.
+ */
 function RequestFile({
     procurementId,
     order,
+    supporting = false,
 }: {
     procurementId: number;
     order: DeliveryOrder;
+    supporting?: boolean;
 }) {
     const input = useRef<HTMLInputElement>(null);
     const [uploading, setUploading] = useState(false);
     const [error, setError] = useState<string | undefined>();
+    const stored = supporting
+        ? (order.supporting_file ?? null)
+        : order.request_file;
+    const args = { procurement: procurementId, order: order.id };
 
     return (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border px-3 py-2 text-sm">
             <div className="min-w-0">
-                <p className="font-medium">Dokumen Nota Dinas Usulan</p>
-                {order.request_file ? (
+                <p className="font-medium">
+                    {supporting ? (
+                        <>
+                            Lampiran Pendukung
+                            <span className="text-destructive"> *</span>
+                        </>
+                    ) : (
+                        'Dokumen Nota Dinas Usulan'
+                    )}
+                </p>
+                {stored ? (
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <a
-                            href={order.request_file.url}
+                            href={stored.url}
                             target="_blank"
                             rel="noreferrer"
                             className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
                         >
                             <Paperclip className="size-3" />
-                            {order.request_file.name}
+                            {stored.name}
                         </a>
                         <a
-                            href={withDownload(order.request_file.url)}
+                            href={withDownload(stored.url)}
                             className="text-xs text-muted-foreground hover:text-primary hover:underline"
                             title="Unduh berkas unggahan asli"
                         >
@@ -1426,10 +1622,11 @@ function RequestFile({
                     }
 
                     router.post(
-                        procurements.deliveryOrders.uploadRequest({
-                            procurement: procurementId,
-                            order: order.id,
-                        }).url,
+                        supporting
+                            ? procurements.deliveryOrders.uploadSupporting(args)
+                                  .url
+                            : procurements.deliveryOrders.uploadRequest(args)
+                                  .url,
                         { file },
                         {
                             forceFormData: true,
@@ -1452,7 +1649,7 @@ function RequestFile({
                 onClick={() => input.current?.click()}
             >
                 <Upload className="size-3.5" />
-                {order.request_file ? 'Ganti' : 'Unggah'}
+                {stored ? 'Ganti' : 'Unggah'}
             </Button>
         </div>
     );
@@ -1691,6 +1888,52 @@ function Summary({ order }: { order: DeliveryOrder }) {
                     </a>
                     <a
                         href={withDownload(order.request_file.url)}
+                        className="text-xs text-muted-foreground hover:text-primary hover:underline"
+                        title="Unduh berkas unggahan asli"
+                    >
+                        Unduh
+                    </a>
+                </span>
+            )}
+            {order.do_memo_file && (
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="text-xs text-muted-foreground">
+                        Nota Dinas DO:
+                    </span>
+                    <a
+                        href={order.do_memo_file.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                    >
+                        <Paperclip className="size-3" />
+                        {order.do_memo_file.name}
+                    </a>
+                    <a
+                        href={withDownload(order.do_memo_file.url)}
+                        className="text-xs text-muted-foreground hover:text-primary hover:underline"
+                        title="Unduh berkas unggahan asli"
+                    >
+                        Unduh
+                    </a>
+                </span>
+            )}
+            {order.supporting_file && (
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="text-xs text-muted-foreground">
+                        Lampiran Pendukung:
+                    </span>
+                    <a
+                        href={order.supporting_file.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                    >
+                        <Paperclip className="size-3" />
+                        {order.supporting_file.name}
+                    </a>
+                    <a
+                        href={withDownload(order.supporting_file.url)}
                         className="text-xs text-muted-foreground hover:text-primary hover:underline"
                         title="Unduh berkas unggahan asli"
                     >

@@ -1599,6 +1599,8 @@ Dashboard dibangun ulang sebagai dashboard analitik bergaya korporat PLN. Datany
 
 ### Delivery Order (DO) — Kontrak KHS
 
+> **Alur terkini (28 November 2026):** DO dan amandemen memakai alur yang sama: Pengusul (Nota Dinas Usulan + Lampiran Pendukung) → TL → Asman → **Rendan** (PIC Perencana, dapat ditunjuk TL ICC: Nota Dinas + unggahan) → **Laksdan** (PIC Pelaksana, dapat ditunjuk TL Pengadaan: lengkapi data, ajukan) → **TL Pengadaan** (terbitkan / kembalikan ke PIC Pelaksana) → Terbit. Rincian lengkap di Bab 11 → *Alur DO & Amandemen Disamakan*; uraian di bawah ini adalah spesifikasi awal.
+
 - **Kapan tampil:** tab **DO Delivery Order** (di sebelah Amandemen) hanya muncul untuk format **SPK / PJ** dengan jenis kontrak **KHS**. DO baru bisa diajukan setelah dokumen kontrak (SPK / Surat Perjanjian) dibuat. Satu kontrak bisa punya banyak DO, dan beberapa bisa berjalan bersamaan.
 - **Daftar Harga Satuan Kontrak** (diisi Laksdan: PIC Pelaksana / TL Pengadaan):
   - Berisi material/jasa dari lampiran kontrak: kelompok (mis. MATERIAL MAK 8M 453 C), uraian, part number, satuan, dan harga satuan.
@@ -1623,13 +1625,16 @@ Dashboard dibangun ulang sebagai dashboard analitik bergaya korporat PLN. Datany
 
 ### Amandemen Kontrak
 
+> **Alur terkini (28 November 2026):** DO dan amandemen memakai alur yang sama: Pengusul (Nota Dinas Usulan + Lampiran Pendukung) → TL → Asman → **Rendan** (PIC Perencana, dapat ditunjuk TL ICC: Nota Dinas + unggahan) → **Laksdan** (PIC Pelaksana, dapat ditunjuk TL Pengadaan: lengkapi data, ajukan) → **TL Pengadaan** (terbitkan / kembalikan ke PIC Pelaksana) → Terbit. Rincian lengkap di Bab 11 → *Alur DO & Amandemen Disamakan*; uraian di bawah ini adalah spesifikasi awal.
+
 > **Revisi alur Amandemen (Pengusul → TL → Asman → Laksdan):**
 > 1. **Pengusul → Pengadaan:** mengisi **nomor dan tanggal nota dinas usulan** dan tanggal notulen, lalu mengunggah **dokumen nota dinas usulan** dan **notulen** (wajib) serta **surat permohonan mitra** (opsional). Daftar hadir, nomor/tanggal surat permohonan, dan perubahan pasal tidak lagi diisi pengusul.
 > 2. Disetujui **TL**, lalu **Asman** bidang. Bila dikembalikan, pengusul memperbaiki dan mengajukan ulang.
 > 3. **Laksdan** (PIC Pelaksana / TL Pengadaan / Administrator), tanpa singgah di perencana:
 >    - Nomor Amd terisi **otomatis** saat Asman menyetujui, berurutan dengan nomor amandemen kontrak lainnya (format Amd), dan tetap bisa dikoreksi.
->    - Laksdan mengisi tanggal amandemen dan memilih **pasal yang diubah dari dokumen kontrak**. Teks "Semula berbunyi" terisi otomatis dari pasal kontrak (SPK – Syarat & Ketentuan (Pasal) / Surat Perjanjian), lalu Laksdan mengisi "Menjadi".
->    - Klik **Terbitkan Amandemen** → dokumen Amandemen I/II/… digenerate dan status menjadi "Amandemen Terbit".
+>    - Laksdan mengisi tanggal amandemen dan memilih **pasal yang diubah dari dokumen kontrak**. Teks "Semula berbunyi" terisi otomatis dari pasal kontrak (SPK – Syarat & Ketentuan (Pasal) / Surat Perjanjian), lalu Laksdan mengisi "Menjadi". Saat disimpan, draf dokumen langsung digenerate (**Lihat Draft** / **Edit** / **Unduh PDF**).
+>    - Sebelum menerbitkan, Laksdan mengunggah **Dokumen Amandemen Final (TTD / Tervalidasi)** (`dokumen_tervalidasi`, PDF/JPG/PNG); tombol **Lihat Amandemen Tervalidasi** hanya tampil setelah dokumen final tersebut diunggah.
+>    - Klik **Terbitkan Amandemen** → status menjadi "Amandemen Terbit".
 > - Persetujuan akhir TL Pengadaan dan hak "Setujui / tolak amandemen kontrak" dihapus. Amandemen yang tadinya menunggu TL Pengadaan kini menunggu Laksdan.
 > - **Narasi template amandemen** disesuaikan dengan kontrak:
 >   - Para pihak disebut **PIHAK KESATU / PIHAK KEDUA** dengan uraian seperti di kontrak.
@@ -3347,9 +3352,69 @@ Langkah **Pelaksana** di tahap Pelaksanaan diubah sebagai berikut.
   - Seluruh kolom edit pada grid Rincian Item (`ItemListCard` untuk 11 jenis dokumen: `Uraian Barang/Jasa`, `Volume`/`Qty`, `Satuan`/`Stn`, `Stock Code`, `No PO`, `Tgl PO`, `Supplier`, `Harga Lalu`, kolom harga calon mitra, `Harga Sblm Nego`, `Harga Stlh Nego`/`Harga Satuan`/`Harga HPE`), editor **Daftar Harga Satuan Kontrak** (`ContractItemsSection` & `PriceListPaste`), serta kolom **Volume** pada pemilihan item DO (`ItemPicker`) kini mendukung tempel langsung dari Excel.
   - Menempel 1 kolom maupun rentang beberapa kolom hanya mengisi sel pada kolom yang ditempel mulai dari sel yang fokus ke bawah (membuat baris item baru bila melebihi baris yang ada, melewati baris judul kelompok tanpa menimpanya, menjaga sel kosong di tengah agar tidak bergeser, mendukung sel multi-baris kutipan Excel serta format angka/rupiah Indonesia & Inggris), tanpa pernah mengubah baris menjadi kelompok gabungan atau menghapus nilai kolom lain.
 
+### Unggah Dokumen Amandemen Final (TTD / Tervalidasi) & Lihat Draft (28 November 2026)
 
+- **Draf sebelum terbit:** ketika Laksdan menyimpan data nomor, tanggal, dan perubahan pasal (`AmendmentController::saveIssue`), sistem langsung men-generate draf dokumen Amandemen (`AmendmentService::generateDraft`). Seluruh tombol pratinjau draf di panel Amandemen maupun dropdown baris diganti labelnya menjadi **Lihat Draft** (`RequestDocumentActions` prop `previewLabel="Lihat Draft"`).
+- **Wajib unggah dokumen final tervalidasi sebelum terbit:**
+  - Menambahkan jenis berkas `AmendmentFileKind::DokumenTervalidasi` (`dokumen_tervalidasi` — *Dokumen Amandemen Final (TTD / Tervalidasi)*).
+  - Laksdan wajib mengunggah hasil TTD / validasi sebelum tombol **Terbitkan Amandemen** aktif (`ProcurementAmendment::missingIssue()`, `AmendmentController::upload()`).
+  - Tautan **Lihat Amandemen Tervalidasi** (di panel detail Amandemen, menu aksi baris, dan **Monitoring Amandemen** `MonitoringController::amendments`) hanya tampil setelah berkas final tervalidasi diunggah.
+- **Test:** `AmendmentTest`.
 
+### PIC Pelaksana Amandemen & Hapus DO / Amandemen yang Belum Terbit (28 November 2026)
 
+**Penunjukan PIC Pelaksana Amandemen**
+- TL Pengadaan (pemegang hak *Tunjuk PIC pelaksana*) dan Administrator dapat menunjuk **PIC Pelaksana** yang melanjutkan pekerjaan amandemen di Laksdan: mengisi nomor, tanggal, dan perubahan pasal, mengunggah dokumen final tervalidasi, lalu menerbitkan.
+- Penunjukan dilakukan di panel amandemen (kartu **PIC Pelaksana Amandemen**). Dapat diubah atau dikembalikan ke *PIC Pelaksana pengadaan* selama amandemen belum terbit. Kandidat sama dengan menu Penunjukan PIC (PIC Pelaksana dan TL Pengadaan aktif, beserta beban kerja aktif).
+- Bila PIC ditunjuk:
+  - PIC tersebut dapat membuka pengadaannya, amandemen muncul di antrean **Approval** miliknya, dan ia menerima notifikasi penunjukan serta notifikasi saat amandemen masuk Laksdan;
+  - PIC Pelaksana pengadaan semula tidak lagi mengerjakan amandemen tersebut. TL Pengadaan dan Administrator tetap dapat mengerjakannya.
+- Bila tidak ada PIC yang ditunjuk, amandemen dikerjakan **PIC Pelaksana pengadaan** seperti sebelumnya.
+- Setiap penunjukan dicatat di riwayat aktivitas (*PIC Ditunjuk*).
+- Data: kolom `pic_id`, `pic_assigned_by`, `pic_assigned_at` pada `procurement_amendments` (migrasi `2026_11_28_131718_add_pic_to_procurement_amendments`). Rute `PUT procurements/{procurement}/amandemen/{amendment}/pic` (`procurements.amendments.pic`), kebijakan `assignAmendmentPic`.
 
+**Hapus DO dan Amandemen yang belum terbit**
+- Menu **Hapus amandemen** / **Hapus DO** pada menu titik tiga di baris tab Amandemen / DO, dengan konfirmasi.
+- Hanya untuk yang **belum terbit** (amandemen selain *Amandemen Terbit*, DO selain *Terbit*). Yang sudah terbit adalah bagian kontrak dan tidak dapat dihapus.
+- Dapat dihapus oleh pembuat permohonan, TL Pengadaan, dan Administrator.
+- Ikut terhapus: rincian DO, berkas unggahan (Nota Dinas, Notulen, dokumen final, dll.), draf dokumen yang digenerate untuknya, beserta scan TTD-nya. Penghapusan dicatat di riwayat aktivitas.
+- Rute `DELETE .../amandemen/{amendment}` (`procurements.amendments.destroy`) dan `DELETE .../do/{order}` (`procurements.delivery-orders.destroy`), kebijakan `deleteAmendment` / `deleteDeliveryOrder`.
+- **Test:** `AmendmentPicTest`, `AmendmentDeleteTest`, `DeliveryOrderTest::test_a_do_not_issued_yet_can_be_deleted_by_its_requester_tl_pengadaan_or_admin`.
 
+### Lampiran Pendukung Wajib Sebelum DO & Amandemen Terbit (28 November 2026)
+
+> **Diperbarui:** Lampiran Pendukung kemudian dipindah menjadi syarat **pengajuan oleh pengusul** (lihat *Alur DO & Amandemen Disamakan*).
+
+- Sebelum **DO** maupun **amandemen** diterbitkan, Laksdan wajib mengunggah **Lampiran Pendukung** (PDF/JPG/PNG, maks. 20 MB, satu berkas yang dapat diganti), seperti syarat dokumen saat pengajuan.
+- **Amandemen:** jenis berkas baru `lampiran_pendukung` (`AmendmentFileKind::LampiranPendukung`). Diunggah di panel amandemen tahap Laksdan, bagian **Lampiran Pendukung**, di bawah Dokumen Amandemen Final. Masuk daftar *Lengkapi dulu* (`missingIssue`), sehingga tombol **Terbitkan Amandemen** baru aktif setelah Dokumen Final **dan** Lampiran Pendukung terunggah.
+- **DO:** kolom `supporting_file_*` pada `procurement_delivery_orders` (migrasi `2026_11_28_133601_add_supporting_file_to_procurement_delivery_orders`). Diunggah di panel DO tahap Laksdan, bagian **Lampiran Pendukung**. Masuk syarat terbit (`missingIssue`). Rute `POST/GET .../do/{order}/lampiran-pendukung` (`procurements.delivery-orders.upload-supporting` / `supporting-file`).
+- Yang dapat mengunggah: Laksdan, yaitu pihak yang berwenang menerbitkan (PIC Pelaksana / PIC amandemen yang ditunjuk, TL Pengadaan, Administrator). Pengusul tidak dapat.
+- Setelah terunggah, lampiran dapat dilihat (tab baru) dan diunduh (nama berawalan `UNGGAHAN - `) oleh yang dapat melihat pengadaan, termasuk di ringkasan setelah terbit. Ikut terhapus saat DO/amandemen yang belum terbit dihapus.
+- DO/amandemen yang sedang di tahap Laksdan saat fitur ini dipasang perlu mengunggah lampirannya sebelum diterbitkan.
+- **Test:** `AmendmentTest` (alur penerbitan), `DeliveryOrderTest::test_a_do_runs_from_the_request_to_its_issue`.
+
+### Alur DO & Amandemen Disamakan (28 November 2026)
+
+DO dan amandemen kini berjalan dengan alur yang **sama**:
+
+| No | Tahap (status) | Pelaku | Yang dilakukan |
+|----|----------------|--------|----------------|
+| 1 | Draft / Dikembalikan | Pengusul | Isi & unggah **Nota Dinas Usulan** dan **Lampiran Pendukung** (wajib). DO: pilih item dari daftar harga kontrak. Amandemen: tanggal Notulen + unggah Notulen (Surat Permohonan Mitra opsional). Lalu ajukan |
+| 2 | Menunggu Persetujuan TL | TL pengusul | Setujui / kembalikan |
+| 3 | Menunggu Persetujuan Direksi Pekerjaan | Asman bidang | Setujui / kembalikan (K3/Lingkungan atau bidang tanpa Asman: TL sekali) |
+| 4 | **Di Rendan** | **PIC Perencana** (otomatis PIC Perencana pengadaan; **TL ICC dapat menunjuk PIC lain**), atau Team Leader | Isi **nomor & tanggal Nota Dinas**, **unggah dokumen Nota Dinas**, lalu **Teruskan ke Laksdan**. Nomor DO/amandemen dibuat saat diteruskan |
+| 5 | **Di Laksdan** | **PIC Pelaksana** (otomatis PIC Pelaksana pengadaan; **TL Pengadaan dapat menunjuk PIC lain**), TL Pengadaan, Admin | Lengkapi data (DO: tanggal, uraian, tempat & waktu penyerahan, item; amandemen: tanggal, pasal yang berubah, draf dokumen, unggah Dokumen Amandemen Final TTD), lalu **Ajukan ke TL Pengadaan** |
+| 6 | **Menunggu Terbit (TL Pengadaan)** | TL Pengadaan / Admin | **Terbitkan**, atau **Kembalikan ke PIC Pelaksana** dengan catatan (kembali ke tahap 5, catatan tampil di panel PIC) |
+| 7 | Terbit | – | Selesai; pengusul & PIC Pelaksana diberi notifikasi |
+
+- **Lampiran Pendukung** pindah dari tahap Laksdan ke **pengusul** (syarat pengajuan). Untuk amandemen menjadi berkas permohonan wajib (`lampiran_pendukung`); untuk DO memakai kolom `supporting_file_*` yang diunggah pengusul.
+- **Amandemen mendapat tahap Rendan** (sebelumnya langsung ke Laksdan): kolom `rendan_memo_number`, `rendan_memo_date`, berkas `nota_dinas_rendan`. **Nota Dinas DO kini wajib diunggah** (kolom `do_memo_file_*`).
+- **Penunjukan PIC per permohonan:** kartu *PIC Perencana (Rendan)* dan *PIC Pelaksana (Laksdan)* di panel DO/amandemen. PIC yang ditunjuk menggantikan PIC pengadaan untuk tahap itu (antrean Approval, notifikasi, hak akses). Team Leader/Admin tetap dapat mengerjakan. Bisa dikembalikan ke PIC pengadaan selama belum terbit. Tercatat di riwayat (*PIC Ditunjuk*).
+- **Antrean Approval:** Di Rendan → PIC Perencana (ditunjuk/pengadaan) & Team Leader; Di Laksdan → PIC Pelaksana (ditunjuk/pengadaan), TL Pengadaan, Admin; Menunggu Terbit → TL Pengadaan & Admin. TL ICC kini juga melihat antrean Amandemen (sebagai Rendan).
+- Dokumen DO digenerate saat PIC mengajukan ke TL Pengadaan (untuk diperiksa) dan diperbarui saat terbit.
+- **Data berjalan:** amandemen yang sudah di Laksdan tetap di Laksdan (tidak melewati Rendan); DO yang sudah lewat tahap pengajuan tidak diminta Lampiran Pendukung.
+- **Riwayat aktivitas baru:** Nota Dinas Amandemen Diteruskan ke Laksdan, Amandemen/DO Diajukan ke TL Pengadaan, Amandemen/DO Dikembalikan ke PIC Pelaksana.
+- **Rute baru:** amandemen `nodis-rendan` (`amendments.memo`), `teruskan` (`amendments.forward`), `ajukan-terbit` (`amendments.submit-issue`), `kembalikan-penerbitan` (`amendments.return-issue`), `pic-rendan` (`amendments.rendan-pic`); DO `nodis-do/berkas` (`delivery-orders.upload-memo` / `memo-file`), `ajukan-terbit`, `kembalikan-penerbitan`, `pic` (`delivery-orders.pic`, `rendan=true|false`). `terbitkan` kini hanya untuk TL Pengadaan / Admin.
+- **Migrasi:** `2026_11_28_144617_align_the_do_and_amendment_flows`.
+- **Test:** `RequestFlowTest` (baru), `AmendmentTest`, `DeliveryOrderTest`, `ApprovalQueueTest`, `AmendmentPicTest`, `AmendmentDeleteTest`.
 

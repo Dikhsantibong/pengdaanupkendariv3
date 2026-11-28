@@ -45,7 +45,47 @@ class ProcurementPolicy
             || $this->leadsProposerOf($user, $procurement)
             || $this->leadsDivisionOf($user, $procurement)
             || ($procurement->isHandoverApproved() && $user->hasPermission(Permission::ProcessPayment))
-            || $this->decidesPaymentOf($user, $procurement, any: true);
+            || $this->decidesPaymentOf($user, $procurement, any: true)
+            // A PIC appointed to carry one of its amendments or DOs on.
+            || $procurement->amendments()->where(fn ($query) => $query->where('pic_id', $user->id)->orWhere('rendan_pic_id', $user->id))->exists()
+            || $procurement->deliveryOrders()->where(fn ($query) => $query->where('pic_id', $user->id)->orWhere('rendan_pic_id', $user->id))->exists();
+    }
+
+    /**
+     * Whether the user works on a request (amendment or DO) at Rendan: a
+     * team leader, or its PIC Perencana (the one TL ICC appointed, else the
+     * job's own).
+     */
+    protected function worksOnRendan(User $user, Procurement $procurement, ?int $appointed): bool
+    {
+        if ($user->isSupervisor()) {
+            return true;
+        }
+
+        return $appointed !== null ? $appointed === $user->id : $procurement->planner_id === $user->id;
+    }
+
+    /**
+     * Whether the user works on a request at Laksdan: the administrator,
+     * TL Pengadaan, or its PIC Pelaksana (the one TL Pengadaan appointed,
+     * else the job's own).
+     */
+    protected function worksOnLaksdan(User $user, Procurement $procurement, ?int $appointed): bool
+    {
+        if (in_array($user->role, [UserRole::Administrator, UserRole::TeamLeaderPengadaan], true)) {
+            return true;
+        }
+
+        return $appointed !== null ? $appointed === $user->id : $procurement->executor_id === $user->id;
+    }
+
+    /**
+     * Whether the user issues a request submitted to them: TL Pengadaan or
+     * the administrator.
+     */
+    protected function issuesRequests(User $user): bool
+    {
+        return in_array($user->role, [UserRole::Administrator, UserRole::TeamLeaderPengadaan], true);
     }
 
     /**
@@ -492,13 +532,78 @@ class ProcurementPolicy
     }
 
     /**
-     * Determine whether the user may number, date, fill in the changed
-     * articles of and issue an agreed amendment: the execution side
-     * (Laksdan). It does not pass through the planning side.
+     * Determine whether the user may write, file and forward Rendan's Nota
+     * Dinas of an agreed amendment: the planning side.
+     */
+    public function forwardAmendment(User $user, Procurement $procurement, ProcurementAmendment $amendment): bool
+    {
+        return $amendment->state === AmendmentState::DiRendan
+            && $this->worksOnRendan($user, $procurement, $amendment->rendan_pic_id);
+    }
+
+    /**
+     * Determine whether the user may number, date and fill in the changed
+     * articles of an amendment at Laksdan, file its signed final document
+     * and submit it to TL Pengadaan: the execution side (its appointed PIC
+     * in place of the job's PIC Pelaksana).
      */
     public function issueAmendment(User $user, Procurement $procurement, ProcurementAmendment $amendment): bool
     {
-        return $amendment->state === AmendmentState::MenungguTlPengadaan && $this->worksOnExecution($user, $procurement);
+        return $amendment->state === AmendmentState::MenungguTlPengadaan
+            && $this->worksOnLaksdan($user, $procurement, $amendment->pic_id);
+    }
+
+    /**
+     * Determine whether the user may issue (or hand back) an amendment
+     * submitted to TL Pengadaan.
+     */
+    public function publishAmendment(User $user, Procurement $procurement, ProcurementAmendment $amendment): bool
+    {
+        return $amendment->state === AmendmentState::MenungguTerbit && $this->issuesRequests($user);
+    }
+
+    /**
+     * Determine whether the user may appoint the PIC Perencana who writes an
+     * amendment's Nota Dinas at Rendan: who appoints the PIC Perencana
+     * (TL ICC), until the amendment is issued.
+     */
+    public function assignAmendmentRendanPic(User $user, Procurement $procurement, ProcurementAmendment $amendment): bool
+    {
+        return $amendment->state !== AmendmentState::Disetujui
+            && $user->hasPermission(Permission::AssignPlanner);
+    }
+
+    /**
+     * Determine whether the user may delete an amendment: one not issued
+     * yet, by whoever requested it, TL Pengadaan or the administrator.
+     */
+    public function deleteAmendment(User $user, Procurement $procurement, ProcurementAmendment $amendment): bool
+    {
+        return $amendment->state !== AmendmentState::Disetujui
+            && (in_array($user->role, [UserRole::Administrator, UserRole::TeamLeaderPengadaan], true)
+                || $amendment->created_by === $user->id);
+    }
+
+    /**
+     * Determine whether the user may delete a Delivery Order: one not issued
+     * yet, by whoever requested it, TL Pengadaan or the administrator.
+     */
+    public function deleteDeliveryOrder(User $user, Procurement $procurement, ProcurementDeliveryOrder $order): bool
+    {
+        return $order->state !== DeliveryOrderState::Terbit
+            && (in_array($user->role, [UserRole::Administrator, UserRole::TeamLeaderPengadaan], true)
+                || $order->created_by === $user->id);
+    }
+
+    /**
+     * Determine whether the user may appoint the PIC Pelaksana who carries
+     * an amendment on: who appoints the PIC Pelaksana (TL Pengadaan), until
+     * the amendment is issued.
+     */
+    public function assignAmendmentPic(User $user, Procurement $procurement, ProcurementAmendment $amendment): bool
+    {
+        return $amendment->state !== AmendmentState::Disetujui
+            && $user->hasPermission(Permission::AssignExecutor);
     }
 
     /**
@@ -556,16 +661,48 @@ class ProcurementPolicy
      */
     public function forwardDeliveryOrder(User $user, Procurement $procurement, ProcurementDeliveryOrder $order): bool
     {
-        return $order->state === DeliveryOrderState::DiRendan && $this->worksOnPlanning($user, $procurement);
+        return $order->state === DeliveryOrderState::DiRendan
+            && $this->worksOnRendan($user, $procurement, $order->rendan_pic_id);
     }
 
     /**
-     * Determine whether the user may date, number and issue the DO: the
-     * execution side (Laksdan).
+     * Determine whether the user may date, number and fill in the DO at
+     * Laksdan and submit it to TL Pengadaan: the execution side (its
+     * appointed PIC in place of the job's PIC Pelaksana).
      */
     public function issueDeliveryOrder(User $user, Procurement $procurement, ProcurementDeliveryOrder $order): bool
     {
-        return $order->state === DeliveryOrderState::DiLaksdan && $this->worksOnExecution($user, $procurement);
+        return $order->state === DeliveryOrderState::DiLaksdan
+            && $this->worksOnLaksdan($user, $procurement, $order->pic_id);
+    }
+
+    /**
+     * Determine whether the user may issue (or hand back) a DO submitted to
+     * TL Pengadaan.
+     */
+    public function publishDeliveryOrder(User $user, Procurement $procurement, ProcurementDeliveryOrder $order): bool
+    {
+        return $order->state === DeliveryOrderState::MenungguTerbit && $this->issuesRequests($user);
+    }
+
+    /**
+     * Determine whether the user may appoint the PIC Pelaksana of a DO at
+     * Laksdan (TL Pengadaan) until it is issued.
+     */
+    public function assignDeliveryOrderPic(User $user, Procurement $procurement, ProcurementDeliveryOrder $order): bool
+    {
+        return $order->state !== DeliveryOrderState::Terbit
+            && $user->hasPermission(Permission::AssignExecutor);
+    }
+
+    /**
+     * Determine whether the user may appoint the PIC Perencana of a DO at
+     * Rendan (TL ICC) until it is issued.
+     */
+    public function assignDeliveryOrderRendanPic(User $user, Procurement $procurement, ProcurementDeliveryOrder $order): bool
+    {
+        return $order->state !== DeliveryOrderState::Terbit
+            && $user->hasPermission(Permission::AssignPlanner);
     }
 
     /**

@@ -214,24 +214,28 @@ class MonitoringController extends Controller
         return Inertia::render('monitoring/amendments', [
             'folders' => $partner !== null ? null : $this->folders($this->folderRows(clone $scoped, 'procurement_amendments', AmendmentState::Disetujui->value)),
             'amendments' => $partner === null ? null : $this->byWork($scoped)
-                ->with(['procurement.workDirector', 'creator', 'document'])
+                ->with(['procurement.workDirector', 'creator', 'document', 'files'])
                 ->paginate(20)
                 ->withQueryString()
-                ->through(fn (ProcurementAmendment $amendment): array => [
-                    'id' => $amendment->id,
-                    'title' => "Amandemen {$amendment->roman()}",
-                    'number' => $amendment->number,
-                    'state' => $amendment->state->value,
-                    'state_label' => $amendment->state->label(),
-                    'procurement' => $this->procurementSummary($amendment->procurement),
-                    'requested_by' => $amendment->creator?->name,
-                    'memo_number' => $amendment->memo_number,
-                    'submitted_at' => $amendment->submitted_at?->toDateTimeString(),
-                    'issued_at' => $amendment->issued_at?->toDateTimeString(),
-                    'document_url' => $amendment->document === null ? null
-                        : route('procurements.documents.show', [$amendment->procurement_id, $amendment->document, 'preview' => 1]),
-                    'url' => route('procurements.show', [$amendment->procurement_id, 'tab' => 'amandemen']),
-                ]),
+                ->through(function (ProcurementAmendment $amendment): array {
+                    $validated = $amendment->validatedDocument();
+
+                    return [
+                        'id' => $amendment->id,
+                        'title' => "Amandemen {$amendment->roman()}",
+                        'number' => $amendment->number,
+                        'state' => $amendment->state->value,
+                        'state_label' => $amendment->state->label(),
+                        'procurement' => $this->procurementSummary($amendment->procurement),
+                        'requested_by' => $amendment->creator?->name,
+                        'memo_number' => $amendment->memo_number,
+                        'submitted_at' => $amendment->submitted_at?->toDateTimeString(),
+                        'issued_at' => $amendment->issued_at?->toDateTimeString(),
+                        'document_url' => $validated === null ? null
+                            : route('procurements.amendments.file', [$amendment->procurement_id, $amendment, $validated]),
+                        'url' => route('procurements.show', [$amendment->procurement_id, 'tab' => 'amandemen']),
+                    ];
+                }),
             'partner' => $partner === null ? null : $this->partnerPayload($partner),
             'summary' => $this->summary(ProcurementAmendment::query(), $request, collect(AmendmentState::cases())
                 ->map(fn (AmendmentState $state): array => ['value' => $state->value, 'label' => $state->label()])->all()),

@@ -28,6 +28,25 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $request_file_name
  * @property string|null $request_file_mime
  * @property int|null $request_file_size
+ * @property string|null $supporting_file_path The proposer's Lampiran Pendukung, asked for with the request.
+ * @property string|null $supporting_file_name
+ * @property string|null $supporting_file_mime
+ * @property int|null $supporting_file_size
+ * @property int|null $supporting_file_uploaded_by
+ * @property CarbonImmutable|null $supporting_file_uploaded_at
+ * @property string|null $do_memo_file_path Rendan's Nota Dinas DO, filed.
+ * @property string|null $do_memo_file_name
+ * @property string|null $do_memo_file_mime
+ * @property int|null $do_memo_file_size
+ * @property int|null $rendan_pic_id The PIC Perencana TL ICC appointed for Rendan.
+ * @property int|null $rendan_pic_assigned_by
+ * @property CarbonImmutable|null $rendan_pic_assigned_at
+ * @property int|null $pic_id The PIC Pelaksana TL Pengadaan appointed for Laksdan.
+ * @property int|null $pic_assigned_by
+ * @property CarbonImmutable|null $pic_assigned_at
+ * @property CarbonImmutable|null $issue_submitted_at
+ * @property int|null $issue_submitted_by
+ * @property string|null $issue_return_note Why TL Pengadaan handed it back.
  * @property string|null $do_memo_number
  * @property CarbonImmutable|null $do_memo_date
  * @property int|null $contract_number_format_id
@@ -89,6 +108,92 @@ class ProcurementDeliveryOrder extends Model
     public function procurement(): BelongsTo
     {
         return $this->belongsTo(Procurement::class)->withTrashed();
+    }
+
+    /**
+     * The PIC Pelaksana appointed for Laksdan.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function pic(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'pic_id')->withTrashed();
+    }
+
+    /**
+     * Who appointed the Laksdan PIC.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function picAssigner(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'pic_assigned_by')->withTrashed();
+    }
+
+    /**
+     * Who fills the DO in at Laksdan: the appointed PIC, else the job's own
+     * PIC Pelaksana.
+     */
+    public function laksdanPic(): ?User
+    {
+        if ($this->pic_id !== null) {
+            return $this->pic;
+        }
+
+        return $this->procurement->executor;
+    }
+
+    /**
+     * The PIC Perencana appointed for Rendan.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function rendanPic(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'rendan_pic_id')->withTrashed();
+    }
+
+    /**
+     * Who appointed the Rendan PIC.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function rendanPicAssigner(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'rendan_pic_assigned_by')->withTrashed();
+    }
+
+    /**
+     * Who writes the Nota Dinas DO at Rendan: the appointed PIC, else the
+     * job's own PIC Perencana.
+     */
+    public function rendanPicUser(): ?User
+    {
+        if ($this->rendan_pic_id !== null) {
+            return $this->rendanPic;
+        }
+
+        return $this->procurement->planner;
+    }
+
+    /**
+     * Who submitted it to TL Pengadaan.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function issueSubmitter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'issue_submitted_by')->withTrashed();
+    }
+
+    /**
+     * Who uploaded the Lampiran Pendukung.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function supportingFileUploader(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'supporting_file_uploaded_by')->withTrashed();
     }
 
     /**
@@ -172,6 +277,7 @@ class ProcurementDeliveryOrder extends Model
             blank($this->request_memo_number) ? 'Nomor Nota Dinas Usulan' : null,
             $this->request_memo_date === null ? 'Tanggal Nota Dinas Usulan' : null,
             $this->request_file_path === null ? 'Unggahan dokumen Nota Dinas Usulan' : null,
+            $this->supporting_file_path === null ? 'Lampiran Pendukung' : null,
             $this->items->isEmpty() ? 'Minimal satu item dari daftar harga kontrak' : null,
         ]));
     }
@@ -186,6 +292,7 @@ class ProcurementDeliveryOrder extends Model
         return array_values(array_filter([
             blank($this->do_memo_number) ? 'Nomor Nota Dinas DO' : null,
             $this->do_memo_date === null ? 'Tanggal Nota Dinas DO' : null,
+            $this->do_memo_file_path === null ? 'Unggahan dokumen Nota Dinas DO' : null,
         ]));
     }
 
@@ -219,6 +326,12 @@ class ProcurementDeliveryOrder extends Model
             'revision' => 'integer',
             'delivery_days' => 'integer',
             'request_file_size' => 'integer',
+            'supporting_file_size' => 'integer',
+            'supporting_file_uploaded_at' => 'datetime',
+            'do_memo_file_size' => 'integer',
+            'rendan_pic_assigned_at' => 'datetime',
+            'pic_assigned_at' => 'datetime',
+            'issue_submitted_at' => 'datetime',
             'request_memo_date' => 'date',
             'do_memo_date' => 'date',
             'order_date' => 'date',

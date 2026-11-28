@@ -80,7 +80,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('amandemen/{amendment}/ajukan', [AmendmentController::class, 'submit'])->name('amendments.submit');
         Route::post('amandemen/{amendment}/keputusan', [AmendmentController::class, 'decide'])->name('amendments.decide');
         Route::put('amandemen/{amendment}/penerbitan', [AmendmentController::class, 'saveIssue'])->name('amendments.issue-data');
+        Route::put('amandemen/{amendment}/pic', [AmendmentController::class, 'assignPic'])->name('amendments.pic');
+        Route::delete('amandemen/{amendment}', [AmendmentController::class, 'destroy'])->name('amendments.destroy');
         Route::post('amandemen/{amendment}/terbitkan', [AmendmentController::class, 'issue'])->name('amendments.issue');
+        Route::put('amandemen/{amendment}/nodis-rendan', [AmendmentController::class, 'saveMemo'])->name('amendments.memo');
+        Route::post('amandemen/{amendment}/teruskan', [AmendmentController::class, 'forward'])->name('amendments.forward');
+        Route::post('amandemen/{amendment}/ajukan-terbit', [AmendmentController::class, 'submitIssue'])->name('amendments.submit-issue');
+        Route::post('amandemen/{amendment}/kembalikan-penerbitan', [AmendmentController::class, 'returnIssue'])->name('amendments.return-issue');
+        Route::put('amandemen/{amendment}/pic-rendan', [AmendmentController::class, 'assignRendanPic'])->name('amendments.rendan-pic');
         // Delivery Orders of a KHS contract, on the DO tab.
         Route::put('do/daftar-harga', [DeliveryOrderController::class, 'saveContractItems'])->name('delivery-orders.contract-items');
         Route::post('do', [DeliveryOrderController::class, 'store'])->name('delivery-orders.store');
@@ -93,6 +100,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('do/{order}/teruskan', [DeliveryOrderController::class, 'forward'])->name('delivery-orders.forward');
         Route::put('do/{order}/penerbitan', [DeliveryOrderController::class, 'saveIssue'])->name('delivery-orders.issue-data');
         Route::post('do/{order}/terbitkan', [DeliveryOrderController::class, 'issue'])->name('delivery-orders.issue');
+        Route::post('do/{order}/lampiran-pendukung', [DeliveryOrderController::class, 'uploadSupporting'])->name('delivery-orders.upload-supporting');
+        Route::get('do/{order}/lampiran-pendukung', [DeliveryOrderController::class, 'supportingFile'])->name('delivery-orders.supporting-file');
+        Route::delete('do/{order}', [DeliveryOrderController::class, 'destroy'])->name('delivery-orders.destroy');
+        Route::post('do/{order}/nodis-do/berkas', [DeliveryOrderController::class, 'uploadMemo'])->name('delivery-orders.upload-memo');
+        Route::get('do/{order}/nodis-do/berkas', [DeliveryOrderController::class, 'memoFile'])->name('delivery-orders.memo-file');
+        Route::post('do/{order}/ajukan-terbit', [DeliveryOrderController::class, 'submitIssue'])->name('delivery-orders.submit-issue');
+        Route::post('do/{order}/kembalikan-penerbitan', [DeliveryOrderController::class, 'returnIssue'])->name('delivery-orders.return-issue');
+        Route::put('do/{order}/pic', [DeliveryOrderController::class, 'assignPic'])->name('delivery-orders.pic');
         // Every file of the procurement at once, as a ZIP.
         Route::get('arsip-zip', DocumentArchiveDownloadController::class)->name('documents.archive');
         Route::post('documents', [DocumentController::class, 'store'])->name('documents.store');

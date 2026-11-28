@@ -55,6 +55,18 @@ import { formatDate, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import procurements from '@/routes/procurements';
 import {
+    RendanMemoForm,
+    RequestPaperRow,
+    RequestPicCard,
+    ReturnedToLaksdanNote,
+    ReturnToLaksdanForm,
+} from './request-flow';
+import type {
+    RequestFileLink,
+    RequestPic,
+    RequestPicOption,
+} from './request-flow';
+import {
     DetailToggle,
     RequestDocumentActions,
     RequestProgress,
@@ -100,15 +112,49 @@ export type Amendment = {
     decisions: Array<{ level: string; by: string | null; at: string }>;
     changes: AmendmentChange[];
     files: AmendmentFile[];
+    validated_document: {
+        name: string;
+        size: number | null;
+        uploaded_by: string | null;
+        uploaded_at: string | null;
+        url: string;
+    } | null;
+    /** Rendan's Nota Dinas: its number, date and scan. */
+    rendan_memo_number?: string | null;
+    rendan_memo_date?: string | null;
+    rendan_memo_file?: RequestFileLink | null;
+    /** Who writes it at Rendan: the appointed PIC, else the job's own. */
+    rendan_pic?: RequestPic;
+    /** Why TL Pengadaan handed it back to Laksdan. */
+    issue_return_note?: string | null;
     document: {
         id: number;
         title: string;
         edit_url: string;
         preview_url: string;
+        download_url?: string;
     } | null;
     missing: string[];
-    can: { update: boolean; decide: boolean; issue: boolean };
+    /** Who carries it on at Laksdan: the appointed PIC, else the job's own. */
+    pic?: RequestPic;
+    can: {
+        update: boolean;
+        decide: boolean;
+        /** Rendan writes its Nota Dinas and hands it to Laksdan. */
+        forward?: boolean;
+        /** Laksdan fills it in and submits it to TL Pengadaan. */
+        issue: boolean;
+        /** TL Pengadaan issues it or hands it back. */
+        publish?: boolean;
+        assign_pic?: boolean;
+        assign_rendan_pic?: boolean;
+        /** Not issued yet: its requester, TL Pengadaan or the admin. */
+        delete?: boolean;
+    };
 };
+
+/** A PIC TL Pengadaan / TL ICC may appoint to carry an amendment on. */
+export type AmendmentPicOption = RequestPicOption;
 
 /** An article of the contract, which a change is picked from. */
 export type ContractArticle = { article: string; text: string };
@@ -120,19 +166,33 @@ const STATE_TONE: Record<string, string> = {
 };
 
 /** The steps of an amendment, and where each state stands among them. */
-const AMD_STEPS = ['Pengusul', 'TL', 'Asman', 'Laksdan', 'Terbit'];
+const AMD_STEPS = [
+    'Pengusul',
+    'TL',
+    'Asman',
+    'Rendan',
+    'Laksdan',
+    'TL Pengadaan',
+    'Terbit',
+];
 const AMD_STEP_OF: Record<string, number> = {
     draft: 0,
     dikembalikan: 0,
     menunggu_persetujuan_tl: 1,
     menunggu_persetujuan_asman: 2,
-    menunggu_tl_pengadaan: 3,
+    di_rendan: 3,
+    menunggu_tl_pengadaan: 4,
+    menunggu_terbit: 5,
     disetujui: AMD_STEPS.length,
 };
 
 /** Whether the user has something to do on this amendment now. */
 const actionable = (amendment: Amendment): boolean =>
-    amendment.can.update || amendment.can.decide || amendment.can.issue;
+    amendment.can.update ||
+    amendment.can.decide ||
+    amendment.can.forward === true ||
+    amendment.can.issue ||
+    amendment.can.publish === true;
 
 /** What the user is to do on an amendment, in a word and in a sentence. */
 function taskOf(
@@ -146,7 +206,7 @@ function taskOf(
               }
             : {
                   action: 'Lengkapi',
-                  detail: 'Isi Nota Dinas usulan dan tanggal notulen, unggah dokumen permohonan, lalu ajukan.',
+                  detail: 'Isi Nota Dinas usulan dan tanggal notulen, unggah Nota Dinas usulan, Notulen, dan Lampiran Pendukung, lalu ajukan.',
               };
     }
 
@@ -157,10 +217,24 @@ function taskOf(
         };
     }
 
+    if (amendment.can.forward) {
+        return {
+            action: 'Proses',
+            detail: 'Isi nomor dan tanggal Nota Dinas amandemen, unggah dokumennya, lalu teruskan ke Laksdan.',
+        };
+    }
+
     if (amendment.can.issue) {
         return {
+            action: 'Lengkapi',
+            detail: 'Isi nomor, tanggal, dan pasal yang berubah, periksa draf dokumennya, unggah dokumen final yang sudah ditandatangani/tervalidasi, lalu ajukan ke TL Pengadaan.',
+        };
+    }
+
+    if (amendment.can.publish) {
+        return {
             action: 'Terbitkan',
-            detail: 'Isi nomor, tanggal, dan pasal yang berubah, periksa dokumennya, lalu terbitkan.',
+            detail: 'Periksa data dan dokumen amandemen, lalu terbitkan atau kembalikan ke PIC Pelaksana.',
         };
     }
 
@@ -191,12 +265,18 @@ export function AmendmentTab({
     amendments,
     canStart,
     articles = [],
+    picOptions = [],
+    plannerOptions = [],
 }: {
     procurementId: number;
     amendments: Amendment[];
     canStart: boolean;
     /** The contract's articles, for Laksdan to pick the changed ones. */
     articles?: ContractArticle[];
+    /** Who TL Pengadaan may appoint as the amendment's PIC Pelaksana. */
+    picOptions?: AmendmentPicOption[];
+    /** Who TL ICC may appoint as the amendment's PIC Perencana. */
+    plannerOptions?: AmendmentPicOption[];
 }) {
     const scope = `amendment:${procurementId}`;
     const [starting, setStarting] = useState(false);
@@ -218,7 +298,8 @@ export function AmendmentTab({
                     <p className="font-semibold">Amandemen Kontrak</p>
                     <p className="text-xs text-muted-foreground">
                         Perubahan pasal kontrak: diajukan pengusul, disetujui TL
-                        dan Asman, lalu diterbitkan Laksdan.
+                        dan Asman, Nota Dinas oleh Rendan, dilengkapi Laksdan,
+                        lalu diterbitkan TL Pengadaan.
                     </p>
                 </div>
                 {canStart && (
@@ -295,6 +376,30 @@ export function AmendmentTab({
                                 amendment={amendment}
                                 highlighted={amendment.id === first?.id}
                                 onOpen={() => open(amendment.id)}
+                                onDelete={() => {
+                                    if (
+                                        !window.confirm(
+                                            `Hapus Amandemen ${amendment.roman}? Permohonan, berkas unggahan, dan draf dokumennya ikut terhapus dan tidak dapat dikembalikan.`,
+                                        )
+                                    ) {
+                                        return;
+                                    }
+
+                                    router.delete(
+                                        procurements.amendments.destroy({
+                                            procurement: procurementId,
+                                            amendment: amendment.id,
+                                        }).url,
+                                        {
+                                            preserveScroll: true,
+                                            onSuccess: () => {
+                                                if (openId === amendment.id) {
+                                                    open(null);
+                                                }
+                                            },
+                                        },
+                                    );
+                                }}
                             />
                         ))}
                     </ul>
@@ -318,6 +423,8 @@ export function AmendmentTab({
                             procurementId={procurementId}
                             amendment={openAmendment}
                             articles={articles}
+                            picOptions={picOptions}
+                            plannerOptions={plannerOptions}
                         />
                     )}
                 </SheetContent>
@@ -331,10 +438,12 @@ function AmendmentRow({
     amendment,
     highlighted,
     onOpen,
+    onDelete,
 }: {
     amendment: Amendment;
     highlighted: boolean;
     onOpen: () => void;
+    onDelete: () => void;
 }) {
     const task = taskOf(amendment);
 
@@ -406,7 +515,9 @@ function AmendmentRow({
                     {task?.action ?? 'Lihat'}
                     {task === null && <ChevronRight className="size-3.5" />}
                 </Button>
-                {amendment.document && (
+                {(amendment.validated_document ||
+                    amendment.document ||
+                    amendment.can.delete) && (
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                             <Button
@@ -419,22 +530,49 @@ function AmendmentRow({
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                            <DropdownMenuItem asChild>
-                                <a
-                                    href={amendment.document.preview_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                            {amendment.validated_document && (
+                                <DropdownMenuItem asChild>
+                                    <a
+                                        href={amendment.validated_document.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                    >
+                                        <CheckCircle2 className="size-4" />
+                                        Lihat Amandemen Tervalidasi
+                                    </a>
+                                </DropdownMenuItem>
+                            )}
+                            {amendment.document && (
+                                <>
+                                    <DropdownMenuItem asChild>
+                                        <a
+                                            href={
+                                                amendment.document.preview_url
+                                            }
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                        >
+                                            <Eye className="size-4" />
+                                            Lihat Draft
+                                        </a>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem asChild>
+                                        <a href={amendment.document.edit_url}>
+                                            <Pencil className="size-4" />
+                                            Edit dokumen
+                                        </a>
+                                    </DropdownMenuItem>
+                                </>
+                            )}
+                            {amendment.can.delete && (
+                                <DropdownMenuItem
+                                    className="text-destructive focus:text-destructive"
+                                    onSelect={onDelete}
                                 >
-                                    <Eye className="size-4" />
-                                    Pratinjau PDF
-                                </a>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem asChild>
-                                <a href={amendment.document.edit_url}>
-                                    <Pencil className="size-4" />
-                                    Edit dokumen
-                                </a>
-                            </DropdownMenuItem>
+                                    <Trash2 className="size-4" />
+                                    Hapus amandemen
+                                </DropdownMenuItem>
+                            )}
                         </DropdownMenuContent>
                     </DropdownMenu>
                 )}
@@ -473,10 +611,14 @@ function AmendmentPanel({
     procurementId,
     amendment,
     articles,
+    picOptions,
+    plannerOptions,
 }: {
     procurementId: number;
     amendment: Amendment;
     articles: ContractArticle[];
+    picOptions: AmendmentPicOption[];
+    plannerOptions: AmendmentPicOption[];
 }) {
     const args = { procurement: procurementId, amendment: amendment.id };
     const [details, setDetails] = useState(false);
@@ -509,6 +651,33 @@ function AmendmentPanel({
                     <p className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
                         <b>Tugas Anda:</b> {task.detail}
                     </p>
+                )}
+
+                {amendment.state !== 'disetujui' && (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                        <RequestPicCard
+                            title="PIC Perencana (Rendan)"
+                            fallback="PIC Perencana pengadaan"
+                            pic={amendment.rendan_pic}
+                            canAssign={amendment.can.assign_rendan_pic === true}
+                            options={plannerOptions}
+                            url={procurements.amendments.rendanPic(args).url}
+                        />
+                        <RequestPicCard
+                            title="PIC Pelaksana (Laksdan)"
+                            fallback="PIC Pelaksana pengadaan"
+                            pic={amendment.pic}
+                            canAssign={amendment.can.assign_pic === true}
+                            options={picOptions}
+                            url={procurements.amendments.pic(args).url}
+                        />
+                    </div>
+                )}
+
+                {amendment.can.issue && (
+                    <ReturnedToLaksdanNote
+                        note={amendment.issue_return_note ?? null}
+                    />
                 )}
 
                 {amendment.state === 'dikembalikan' &&
@@ -558,6 +727,60 @@ function AmendmentPanel({
                     </PanelSection>
                 )}
 
+                {amendment.can.forward && (
+                    <>
+                        <PanelSection
+                            number={++section}
+                            title="Periksa permohonan"
+                        >
+                            <DetailToggle
+                                open={details}
+                                onToggle={() => setDetails(!details)}
+                            />
+                            {details && (
+                                <>
+                                    <AmendmentSummary amendment={amendment} />
+                                    <FileList
+                                        procurementId={procurementId}
+                                        amendment={amendment}
+                                    />
+                                </>
+                            )}
+                        </PanelSection>
+                        <PanelSection
+                            number={++section}
+                            title="Nota Dinas Amandemen (Rendan)"
+                            hint="Isi nomor dan tanggal, simpan, lalu unggah dokumen nota dinasnya."
+                        >
+                            <RendanMemoForm
+                                id={`amd-${amendment.id}`}
+                                label="Nota Dinas Amandemen"
+                                number={amendment.rendan_memo_number ?? null}
+                                date={amendment.rendan_memo_date ?? null}
+                                url={procurements.amendments.memo(args).url}
+                                numberField="rendan_memo_number"
+                                dateField="rendan_memo_date"
+                            />
+                            <RequestPaperRow
+                                label="Dokumen Nota Dinas Amandemen"
+                                required
+                                file={amendment.rendan_memo_file ?? null}
+                                uploadUrl={
+                                    procurements.amendments.upload(args).url
+                                }
+                                extra={{ kind: 'nota_dinas_rendan' }}
+                            />
+                        </PanelSection>
+                        <PanelSection number={++section} title="Teruskan">
+                            <ActionBar
+                                missing={amendment.missing}
+                                label="Teruskan ke Laksdan"
+                                url={procurements.amendments.forward(args).url}
+                            />
+                        </PanelSection>
+                    </>
+                )}
+
                 {amendment.can.issue && (
                     <>
                         <PanelSection
@@ -588,6 +811,34 @@ function AmendmentPanel({
                                 articles={articles}
                             />
                         </PanelSection>
+                        <PanelSection
+                            number={++section}
+                            title="Draf dokumen amandemen"
+                            hint="Periksa draf dokumen yang digenerate; perbaiki redaksinya lewat Edit bila perlu, lalu cetak untuk ditandatangani."
+                        >
+                            {amendment.document ? (
+                                <RequestDocumentActions
+                                    document={amendment.document}
+                                    previewLabel="Lihat Draft"
+                                />
+                            ) : (
+                                <p className="text-xs text-muted-foreground">
+                                    Simpan data amandemen &amp; pasal yang
+                                    berubah terlebih dahulu untuk membuat draf
+                                    dokumen.
+                                </p>
+                            )}
+                        </PanelSection>
+                        <PanelSection
+                            number={++section}
+                            title="Dokumen Amandemen Final (TTD / Tervalidasi)"
+                            hint="Unggah dokumen amandemen yang sudah ditandatangani / tervalidasi (PDF/JPG/PNG) sebelum menerbitkan."
+                        >
+                            <ValidatedDocumentSection
+                                procurementId={procurementId}
+                                amendment={amendment}
+                            />
+                        </PanelSection>
                     </>
                 )}
 
@@ -609,13 +860,54 @@ function AmendmentPanel({
                     </>
                 )}
 
-                {amendment.document && (
+                {!amendment.can.issue && amendment.validated_document && (
                     <PanelSection
                         number={++section}
-                        title="Dokumen amandemen"
-                        hint="Periksa dokumen yang digenerate; perbaiki redaksinya lewat Edit bila perlu."
+                        title="Amandemen Tervalidasi"
+                        hint="Dokumen amandemen final yang sudah ditandatangani / tervalidasi."
                     >
-                        <RequestDocumentActions document={amendment.document} />
+                        <ValidatedDocumentView
+                            document={amendment.validated_document}
+                        />
+                    </PanelSection>
+                )}
+
+                {!amendment.can.forward && amendment.rendan_memo_file && (
+                    <PanelSection
+                        number={++section}
+                        title="Nota Dinas Amandemen (Rendan)"
+                    >
+                        <p className="text-xs text-muted-foreground">
+                            {amendment.rendan_memo_number ?? '—'}
+                            {amendment.rendan_memo_date
+                                ? ` · ${formatDate(amendment.rendan_memo_date)}`
+                                : ''}
+                        </p>
+                        <RequestPaperRow
+                            label="Dokumen Nota Dinas Amandemen"
+                            file={amendment.rendan_memo_file}
+                            uploadUrl=""
+                            readOnly
+                        />
+                    </PanelSection>
+                )}
+
+                {!amendment.can.issue && amendment.document && (
+                    <PanelSection
+                        number={++section}
+                        title="Draf dokumen amandemen"
+                        hint="Draf dokumen yang digenerate sistem sebelum penandatanganan."
+                    >
+                        <RequestDocumentActions
+                            document={amendment.document}
+                            previewLabel="Lihat Draft"
+                        />
+                        {!amendment.validated_document && (
+                            <p className="text-xs text-muted-foreground">
+                                Dokumen amandemen final tervalidasi belum
+                                diunggah.
+                            </p>
+                        )}
                     </PanelSection>
                 )}
 
@@ -634,11 +926,27 @@ function AmendmentPanel({
                 )}
 
                 {amendment.can.issue && (
+                    <PanelSection
+                        number={++section}
+                        title="Ajukan ke TL Pengadaan"
+                    >
+                        <ActionBar
+                            missing={amendment.missing}
+                            label="Ajukan ke TL Pengadaan"
+                            url={procurements.amendments.submitIssue(args).url}
+                        />
+                    </PanelSection>
+                )}
+
+                {amendment.can.publish && (
                     <PanelSection number={++section} title="Terbitkan">
                         <ActionBar
                             missing={amendment.missing}
                             label="Terbitkan Amandemen"
                             url={procurements.amendments.issue(args).url}
+                        />
+                        <ReturnToLaksdanForm
+                            url={procurements.amendments.returnIssue(args).url}
                         />
                     </PanelSection>
                 )}
@@ -1444,6 +1752,128 @@ function FileRow({
                 </>
             )}
         </li>
+    );
+}
+
+/** The signed/validated final amendment document uploaded by Laksdan before issuing. */
+function ValidatedDocumentSection({
+    procurementId,
+    amendment,
+}: {
+    procurementId: number;
+    amendment: Amendment;
+}) {
+    const input = useRef<HTMLInputElement>(null);
+    const [uploading, setUploading] = useState(false);
+    const [error, setError] = useState<string | undefined>();
+    const doc = amendment.validated_document;
+
+    return (
+        <div className="space-y-2 rounded-sm border border-border p-3 text-sm">
+            {doc ? (
+                <ValidatedDocumentView document={doc} />
+            ) : (
+                <p className="text-xs text-muted-foreground">
+                    Dokumen Amandemen Final (TTD / Tervalidasi)
+                    <span className="text-destructive"> *</span> · Belum
+                    diunggah
+                </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+                <input
+                    ref={input}
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png"
+                    className="sr-only"
+                    onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = '';
+
+                        if (!file) {
+                            return;
+                        }
+
+                        router.post(
+                            procurements.amendments.upload({
+                                procurement: procurementId,
+                                amendment: amendment.id,
+                            }).url,
+                            { kind: 'dokumen_tervalidasi', file },
+                            {
+                                forceFormData: true,
+                                preserveScroll: true,
+                                onStart: () => {
+                                    setUploading(true);
+                                    setError(undefined);
+                                },
+                                onError: (errors) =>
+                                    setError(errors.file ?? errors.kind),
+                                onFinish: () => setUploading(false),
+                            },
+                        );
+                    }}
+                />
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={uploading}
+                    onClick={() => input.current?.click()}
+                >
+                    <Upload className="size-3.5" />
+                    {doc ? 'Ganti Dokumen Final' : 'Unggah Dokumen Final'}
+                </Button>
+            </div>
+            <InputError message={error} />
+        </div>
+    );
+}
+
+/** Shows the uploaded signed/validated amendment document and its viewer/download links. */
+function ValidatedDocumentView({
+    document,
+    viewLabel = 'Lihat Amandemen Tervalidasi',
+}: {
+    document: NonNullable<Amendment['validated_document']>;
+    viewLabel?: string;
+}) {
+    return (
+        <div className="space-y-2 rounded-sm border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm">
+            <div className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                <div className="min-w-0">
+                    <p className="truncate font-medium">{document.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                        {document.uploaded_by
+                            ? `Diunggah ${document.uploaded_by}`
+                            : 'Terunggah'}
+                        {document.uploaded_at
+                            ? ` · ${formatDateTime(document.uploaded_at)}`
+                            : ''}
+                    </p>
+                </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+                <Button asChild size="sm" variant="default">
+                    <a
+                        href={document.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        <Eye className="size-3.5" />
+                        {viewLabel}
+                    </a>
+                </Button>
+                <a
+                    href={withDownload(document.url)}
+                    className="text-xs text-muted-foreground hover:text-primary hover:underline"
+                    title="Unduh berkas unggahan asli"
+                >
+                    Unduh
+                </a>
+            </div>
+        </div>
     );
 }
 

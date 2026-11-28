@@ -16,6 +16,7 @@ import { PageHeader } from '@/components/page-header';
 import { AmendmentTab } from '@/components/procurement/amendment-tab';
 import type {
     Amendment,
+    AmendmentPicOption,
     ContractArticle,
 } from '@/components/procurement/amendment-tab';
 import { ApprovalCard } from '@/components/procurement/approval-card';
@@ -116,6 +117,8 @@ type ShowProps = {
     amendments: Amendment[];
     /** The contract's articles, while an amendment waits on Laksdan. */
     amendmentArticles: ContractArticle[];
+    amendmentPicOptions?: AmendmentPicOption[];
+    requestPlannerOptions?: AmendmentPicOption[];
     /** The DO tab, for a KHS SPK / PJ only. */
     deliveryOrders: DeliveryOrders | null;
     partnerCandidates: PartnerCandidate[];
@@ -169,6 +172,8 @@ export default function ShowProcurement({
     approvalHistory,
     amendments,
     amendmentArticles,
+    amendmentPicOptions = [],
+    requestPlannerOptions = [],
     deliveryOrders,
     partnerCandidates,
     directAppointment,
@@ -959,6 +964,8 @@ export default function ShowProcurement({
                                     amendments={amendments}
                                     canStart={can.startAmendment}
                                     articles={amendmentArticles}
+                                    picOptions={amendmentPicOptions}
+                                    plannerOptions={requestPlannerOptions}
                                 />
                             </TabsContent>
 
@@ -972,6 +979,8 @@ export default function ShowProcurement({
                                         contractValue={
                                             procurement.value_after_negotiation
                                         }
+                                        picOptions={amendmentPicOptions}
+                                        plannerOptions={requestPlannerOptions}
                                     />
                                 </TabsContent>
                             )}

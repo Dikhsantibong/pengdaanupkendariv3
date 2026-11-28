@@ -29,12 +29,17 @@ enum ActivityType: string
     case AmandemenDisetujui = 'amandemen_disetujui';
     case AmandemenDikembalikan = 'amandemen_dikembalikan';
     case AmandemenTerbit = 'amandemen_terbit';
+    case AmandemenDiteruskanLaksdan = 'amandemen_diteruskan_laksdan';
+    case AmandemenDiajukanTerbit = 'amandemen_diajukan_terbit';
+    case AmandemenPenerbitanDikembalikan = 'amandemen_penerbitan_dikembalikan';
     case DoDiajukan = 'do_diajukan';
     case DoDisetujuiTl = 'do_disetujui_tl';
     case DoDisetujuiAsman = 'do_disetujui_asman';
     case DoDiteruskanLaksdan = 'do_diteruskan_laksdan';
     case DoTerbit = 'do_terbit';
     case DoDikembalikan = 'do_dikembalikan';
+    case DoDiajukanTerbit = 'do_diajukan_terbit';
+    case DoPenerbitanDikembalikan = 'do_penerbitan_dikembalikan';
     case PenyerahanDiajukan = 'penyerahan_diajukan';
     case PenyerahanDisetujui = 'penyerahan_disetujui';
     case PenyerahanDikembalikan = 'penyerahan_dikembalikan';
@@ -75,12 +80,17 @@ enum ActivityType: string
             self::AmandemenDisetujui => 'Amandemen Disetujui TL Pengadaan',
             self::AmandemenDikembalikan => 'Amandemen Dikembalikan',
             self::AmandemenTerbit => 'Amandemen Terbit',
+            self::AmandemenDiteruskanLaksdan => 'Nota Dinas Amandemen Diteruskan ke Laksdan',
+            self::AmandemenDiajukanTerbit => 'Amandemen Diajukan ke TL Pengadaan',
+            self::AmandemenPenerbitanDikembalikan => 'Amandemen Dikembalikan ke PIC Pelaksana',
             self::DoDiajukan => 'Delivery Order Diajukan',
             self::DoDisetujuiTl => 'Delivery Order Disetujui TL',
             self::DoDisetujuiAsman => 'Delivery Order Disetujui Asman',
             self::DoDiteruskanLaksdan => 'Nota Dinas DO Diteruskan ke Laksdan',
             self::DoTerbit => 'Delivery Order Terbit',
             self::DoDikembalikan => 'Delivery Order Dikembalikan',
+            self::DoDiajukanTerbit => 'Delivery Order Diajukan ke TL Pengadaan',
+            self::DoPenerbitanDikembalikan => 'Delivery Order Dikembalikan ke PIC Pelaksana',
             self::PenyerahanDiajukan => 'Penyerahan Diajukan',
             self::PenyerahanDisetujui => 'Penyerahan Disetujui TL Pengadaan',
             self::PenyerahanDikembalikan => 'Penyerahan Dikembalikan',
@@ -109,8 +119,10 @@ enum ActivityType: string
             self::PelaksanaanDitolak, self::DiajukanKeKeuangan,
             self::AmandemenDiajukan, self::AmandemenDisetujuiTl, self::AmandemenDisetujuiAsman,
             self::AmandemenDisetujui, self::AmandemenDikembalikan, self::AmandemenTerbit,
+            self::AmandemenDiteruskanLaksdan, self::AmandemenDiajukanTerbit, self::AmandemenPenerbitanDikembalikan,
             self::DoDiajukan, self::DoDisetujuiTl, self::DoDisetujuiAsman,
-            self::DoDiteruskanLaksdan, self::DoTerbit, self::DoDikembalikan => 'Pelaksanaan',
+            self::DoDiteruskanLaksdan, self::DoTerbit, self::DoDikembalikan,
+            self::DoDiajukanTerbit, self::DoPenerbitanDikembalikan => 'Pelaksanaan',
             self::PenyerahanDiajukan, self::PenyerahanDisetujui,
             self::PenyerahanDikembalikan => 'Penyerahan',
             self::PembayaranDiajukan, self::PembayaranDisetujuiTl,
@@ -133,6 +145,7 @@ enum ActivityType: string
             self::DoTerbit, self::AmandemenTerbit => 'selesai',
             self::UsulanDikembalikan, self::PerencanaanDitolak, self::PelaksanaanDitolak,
             self::AmandemenDikembalikan, self::DoDikembalikan,
+            self::AmandemenPenerbitanDikembalikan, self::DoPenerbitanDikembalikan,
             self::PenyerahanDikembalikan, self::PembayaranDikembalikan => 'dikembalikan',
             self::PicDitunjuk => 'ditunjuk',
             self::Dibuat => 'dibuat',

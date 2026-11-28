@@ -106,6 +106,7 @@ export function ContractMonitoring<T extends MonitoringRow>({
     filters,
     workDirectors,
     emptyTitle,
+    documentLabel = 'Pratinjau',
     extraHeadings = [],
     extraCells,
 }: {
@@ -122,6 +123,7 @@ export function ContractMonitoring<T extends MonitoringRow>({
     filters: MonitoringFilters;
     workDirectors: Option[];
     emptyTitle: string;
+    documentLabel?: string;
     extraHeadings?: Array<{ label: string; className?: string }>;
     extraCells?: (row: T) => ReactNode;
 }) {
@@ -452,7 +454,7 @@ export function ContractMonitoring<T extends MonitoringRow>({
                                                     className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                                                 >
                                                     <FileText className="size-3.5" />
-                                                    Pratinjau
+                                                    {documentLabel}
                                                 </a>
                                             ) : (
                                                 <span className="text-xs text-muted-foreground">
