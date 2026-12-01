@@ -2007,6 +2007,7 @@ Palet ini sudah tetap dan diterapkan di seluruh halaman melalui `resources/css/a
 - **Aksen dekoratif seminimal mungkin.** Setiap elemen visual harus punya fungsi (menunjukkan status, hierarki, atau navigasi), bukan sekadar hiasan.
 - **Teks pengantar halaman ringkas.** Hindari paragraf penjelasan panjang berlapis di bawah judul halaman (`PageHeader`) atau catatan kecil bertele-tele di dalam kartu; cukup satu frasa/kalimat singkat atau hilangkan deskripsi bila judul halaman sudah jelas.
 - **Tab tahapan pita panah (`StageStepper`).** Saat tab tahapan diklik (`selected`) maupun diarahkan kursor (`:hover`), seluruh bentuk panah berubah menjadi satu warna solid dengan transisi halus (`duration-300 ease-out`) tanpa garis putih tipis di bawah.
+- **Dialog konfirmasi seragam (`ConfirmDialogHost` / `confirmAction`).** Seluruh tindakan destruktif maupun konfirmasi penting memakai modal konfirmasi korporat terpusat (bukan popup bawaan browser seperti `window.confirm`, `window.alert`, atau `window.prompt`), dengan strip aksen atas (`destructive` / `primary`), ikon Lucide terbingkai, micro-label `.section-label`, deskripsi singkat, dan footer abu-abu lembut dengan tombol **Batal** serta tombol aksi semantik.
 
 #### Referensi Kelas Tampilan
 
@@ -3360,6 +3361,21 @@ Langkah **Pelaksana** di tahap Pelaksanaan diubah sebagai berikut.
   - Laksdan wajib mengunggah hasil TTD / validasi sebelum tombol **Terbitkan Amandemen** aktif (`ProcurementAmendment::missingIssue()`, `AmendmentController::upload()`).
   - Tautan **Lihat Amandemen Tervalidasi** (di panel detail Amandemen, menu aksi baris, dan **Monitoring Amandemen** `MonitoringController::amendments`) hanya tampil setelah berkas final tervalidasi diunggah.
 - **Test:** `AmendmentTest`.
+
+### Perbaikan Kontras Teks Merah Menu Dropdown (30 November 2026)
+
+- Memperbaiki item `DropdownMenuItem` dengan `variant="destructive"` (`resources/js/components/ui/dropdown-menu.tsx`) dari `text-destructive-foreground` (putih di atas latar popover putih, sehingga menu **Batalkan Pengadaan** dan **Arsipkan** pada tombol `⋯` tidak terbaca) menjadi `text-destructive` (merah kontras dengan ikon senada, baik kondisi normal maupun fokus/hover).
+
+### Halaman Tersendiri Pengadaan Dibatalkan & Dihapus (30 November 2026)
+
+- Menambahkan menu sidebar **Dibatalkan & Dihapus** (`ArchiveX`, rute `/pengadaan-dibatalkan-dihapus` / `procurements.archived.index`) dan halaman tersendiri [archived.tsx](file:///d:/PROJECT_GROUP/Pengadaanv3/resources/js/pages/procurements/archived.tsx) yang terkelola lewat `ProcurementArchiveController`.
+- Menampilkan kartu tab ringkasan (**Semua**, **Dibatalkan**, **Dihapus / Diarsipkan**) beserta jumlah masing-masing tanpa penghitungan ganda, filter pencarian/direksi/periode, alasan pembatalan dari riwayat `StatusDiubah`, tombol **Detail** dan **Cabut Pembatalan** untuk pengadaan berstatus `Batal`, serta tombol **Pulihkan** (`POST /pengadaan-dibatalkan-dihapus/{procurement}/pulihkan`) untuk mengembalikan pengadaan yang telah dihapus (diarsipkan).
+- **Test:** `ArchivedProcurementTest`.
+
+### Dialog Konfirmasi Korporat Terpusat (30 November 2026)
+
+- Menggantikan seluruh 26 dialog konfirmasi bawaan browser (`window.confirm`) di 21 file komponen dan halaman dengan modal konfirmasi korporat terpusat (`ConfirmDialogHost` yang terpasang pada root di [app.tsx](file:///d:/PROJECT_GROUP/Pengadaanv3/resources/js/app.tsx), helper `confirmAction` pada [confirm-dialog.tsx](file:///d:/PROJECT_GROUP/Pengadaanv3/resources/js/components/confirm-dialog.tsx), dan antrean state FIFO murni pada [confirm-store.ts](file:///d:/PROJECT_GROUP/Pengadaanv3/resources/js/lib/confirm-store.ts)).
+- Tampilan mengacu pada Bab 9 *Panduan Desain & UI* dan [DESIGN.md](file:///d:/PROJECT_GROUP/Pengadaanv3/DESIGN.md): permukaan kartu putih `bg-card border-border`, strip aksen 2px di atas (`bg-destructive` untuk tindakan hapus/arsip/nonaktifkan/batalkan dan `bg-primary` untuk pemulihan), lencana ikon Lucide (`AlertTriangle` / `CircleHelp`), micro-label `.section-label`, judul dan deskripsi formal, serta bar footer `bg-muted/35 border-t` yang menempatkan fokus awal pada tombol **Batal** untuk aksi destruktif.
 
 ### PIC Pelaksana Amandemen & Hapus DO / Amandemen yang Belum Terbit (28 November 2026)
 

@@ -1,6 +1,7 @@
 import { Head, router, useForm } from '@inertiajs/react';
 import { Database, Pencil, Plus, Power, RotateCcw, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { FieldControl } from '@/components/master-data-page';
 import type {
@@ -608,11 +609,25 @@ export default function UnitManagers({
                                                         variant="ghost"
                                                         className="text-destructive hover:text-destructive"
                                                         onClick={() => {
-                                                            if (
-                                                                window.confirm(
-                                                                    `Nonaktifkan "${record.name}"? Data pengadaan lama tetap utuh.`,
-                                                                )
-                                                            ) {
+                                                            void (async () => {
+                                                                const confirmed =
+                                                                    await confirmAction(
+                                                                        {
+                                                                            title: 'Nonaktifkan Penanggung Jawab Unit',
+                                                                            description: `Data "${record.name}" akan dinonaktifkan dari daftar aktif. Data pengadaan lama tetap utuh.`,
+                                                                            confirmLabel:
+                                                                                'Nonaktifkan',
+                                                                            variant:
+                                                                                'destructive',
+                                                                        },
+                                                                    );
+
+                                                                if (
+                                                                    !confirmed
+                                                                ) {
+                                                                    return;
+                                                                }
+
                                                                 router.delete(
                                                                     masterData.unitManagers.destroy(
                                                                         record.id,
@@ -621,7 +636,7 @@ export default function UnitManagers({
                                                                         preserveScroll: true,
                                                                     },
                                                                 );
-                                                            }
+                                                            })();
                                                         }}
                                                     >
                                                         <Power className="size-3.5" />
@@ -812,11 +827,25 @@ export default function UnitManagers({
                                                         variant="ghost"
                                                         className="text-destructive hover:text-destructive"
                                                         onClick={() => {
-                                                            if (
-                                                                window.confirm(
-                                                                    `Nonaktifkan "${record.name}"? Data pengadaan lama tetap utuh.`,
-                                                                )
-                                                            ) {
+                                                            void (async () => {
+                                                                const confirmed =
+                                                                    await confirmAction(
+                                                                        {
+                                                                            title: 'Nonaktifkan Direksi Pekerjaan',
+                                                                            description: `Data "${record.name}" akan dinonaktifkan dari daftar aktif. Data pengadaan lama tetap utuh.`,
+                                                                            confirmLabel:
+                                                                                'Nonaktifkan',
+                                                                            variant:
+                                                                                'destructive',
+                                                                        },
+                                                                    );
+
+                                                                if (
+                                                                    !confirmed
+                                                                ) {
+                                                                    return;
+                                                                }
+
                                                                 router.delete(
                                                                     masterData.workDirectors.destroy(
                                                                         record.id,
@@ -825,7 +854,7 @@ export default function UnitManagers({
                                                                         preserveScroll: true,
                                                                     },
                                                                 );
-                                                            }
+                                                            })();
                                                         }}
                                                     >
                                                         <Power className="size-3.5" />

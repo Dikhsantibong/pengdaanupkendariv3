@@ -12,6 +12,7 @@ import {
     Users,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/page-header';
@@ -556,11 +557,23 @@ export default function UserIndex({
                                                 variant="ghost"
                                                 className="text-destructive hover:text-destructive"
                                                 onClick={() => {
-                                                    if (
-                                                        window.confirm(
-                                                            `Nonaktifkan akun ${user.name}?`,
-                                                        )
-                                                    ) {
+                                                    void (async () => {
+                                                        const confirmed =
+                                                            await confirmAction(
+                                                                {
+                                                                    title: 'Nonaktifkan Akun Pengguna',
+                                                                    description: `Akun "${user.name}" akan dinonaktifkan dan tidak dapat masuk ke aplikasi.`,
+                                                                    confirmLabel:
+                                                                        'Nonaktifkan',
+                                                                    variant:
+                                                                        'destructive',
+                                                                },
+                                                            );
+
+                                                        if (!confirmed) {
+                                                            return;
+                                                        }
+
                                                         router.delete(
                                                             users.destroy(
                                                                 user.id,
@@ -569,7 +582,7 @@ export default function UserIndex({
                                                                 preserveScroll: true,
                                                             },
                                                         );
-                                                    }
+                                                    })();
                                                 }}
                                             >
                                                 <Power className="size-3.5" />

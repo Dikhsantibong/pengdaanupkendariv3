@@ -12,6 +12,7 @@ import {
     Truck,
 } from 'lucide-react';
 import { useState } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import { PageHeader } from '@/components/page-header';
 import { AmendmentTab } from '@/components/procurement/amendment-tab';
 import type {
@@ -649,17 +650,29 @@ export default function ShowProcurement({
                                             <DropdownMenuItem
                                                 variant="destructive"
                                                 onSelect={() => {
-                                                    if (
-                                                        window.confirm(
-                                                            `Arsipkan pengadaan ${procurement.number}?`,
-                                                        )
-                                                    ) {
+                                                    void (async () => {
+                                                        const confirmed =
+                                                            await confirmAction(
+                                                                {
+                                                                    title: 'Arsipkan Pengadaan',
+                                                                    description: `Pengadaan ${procurement.number} akan dipindahkan ke daftar Dibatalkan & Dihapus dan dapat dipulihkan kembali bila diperlukan.`,
+                                                                    confirmLabel:
+                                                                        'Arsipkan',
+                                                                    variant:
+                                                                        'destructive',
+                                                                },
+                                                            );
+
+                                                        if (!confirmed) {
+                                                            return;
+                                                        }
+
                                                         router.delete(
                                                             procurements.destroy(
                                                                 procurement.id,
                                                             ).url,
                                                         );
-                                                    }
+                                                    })();
                                                 }}
                                             >
                                                 <Trash2 className="size-4" />

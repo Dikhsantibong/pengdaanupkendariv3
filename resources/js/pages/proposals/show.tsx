@@ -12,6 +12,7 @@ import {
     Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { ProposalDocuments } from '@/components/procurement/proposal-documents';
 import { withDownload } from '@/components/procurement/signed-upload-list';
@@ -160,11 +161,18 @@ function DocumentViewer({
                             variant="ghost"
                             className="text-destructive hover:text-destructive"
                             onClick={() => {
-                                if (
-                                    window.confirm(
-                                        `Hapus dokumen pendukung ${active.name}?`,
-                                    )
-                                ) {
+                                void (async () => {
+                                    const confirmed = await confirmAction({
+                                        title: 'Hapus Dokumen Pendukung',
+                                        description: `Dokumen "${active.name}" akan dihapus dari usulan ini.`,
+                                        confirmLabel: 'Hapus',
+                                        variant: 'destructive',
+                                    });
+
+                                    if (!confirmed) {
+                                        return;
+                                    }
+
                                     router.delete(
                                         proposals.attachments.destroy({
                                             procurement: proposalId,
@@ -172,7 +180,7 @@ function DocumentViewer({
                                         }).url,
                                         { preserveScroll: true },
                                     );
-                                }
+                                })();
                             }}
                         >
                             <Trash2 className="size-3.5" />

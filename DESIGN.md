@@ -731,6 +731,17 @@ Grid tahap: `grid gap-2 sm:grid-cols-2 lg:grid-cols-5`, dengan panah `ChevronRig
 | Selesai | green |
 | Dibatalkan | red |
 
+### 5.14 Dialog Konfirmasi (`ConfirmDialogHost` / `confirmAction`)
+
+Seluruh konfirmasi tindakan destruktif atau penting wajib memakai helper `confirmAction(options)` (yang merender lewat `<ConfirmDialogHost />` di root aplikasi), bukan `window.confirm` atau `window.alert`:
+
+- Wadah dialog: `overflow-hidden rounded-md border border-border bg-card p-0 gap-0 shadow-md sm:max-w-[440px]`.
+- Strip aksen atas `h-0.5 w-full`: `bg-destructive` (`variant: 'destructive'`) atau `bg-primary` (`variant: 'default'`).
+- Isi `p-5 flex items-start gap-3.5`:
+  - lencana ikon `size-9 shrink-0 rounded-md border`: `border-destructive/20 bg-destructive/10 text-destructive` (`AlertTriangle`) atau `border-primary/20 bg-primary/10 text-primary` (`CircleHelp`);
+  - header teks: micro-label `.section-label`, judul `text-base font-semibold text-foreground`, dan deskripsi `text-sm leading-relaxed text-muted-foreground`.
+- Footer `border-t border-border bg-muted/35 px-5 py-3`: tombol `Batal` (`variant="outline"`, `autoFocus` untuk `destructive`) dan tombol aksi semantik (`variant="destructive"` / `"default"`).
+
 ---
 
 ## 6. Grafik (SVG, tanpa library)

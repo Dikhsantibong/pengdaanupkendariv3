@@ -9,6 +9,7 @@ import {
     Users,
 } from 'lucide-react';
 import { useState } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { PartnerNameInput } from '@/components/partner-name-input';
 import { withDownload } from '@/components/procurement/signed-upload-list';
@@ -190,11 +191,21 @@ export function PartnerCandidatesCard({
                                             variant="ghost"
                                             className="text-destructive hover:text-destructive"
                                             onClick={() => {
-                                                if (
-                                                    window.confirm(
-                                                        `Hapus calon mitra ${candidate.name}?`,
-                                                    )
-                                                ) {
+                                                void (async () => {
+                                                    const confirmed =
+                                                        await confirmAction({
+                                                            title: 'Hapus Calon Mitra',
+                                                            description: `Calon mitra "${candidate.name}" akan dihapus dari daftar penawaran.`,
+                                                            confirmLabel:
+                                                                'Hapus',
+                                                            variant:
+                                                                'destructive',
+                                                        });
+
+                                                    if (!confirmed) {
+                                                        return;
+                                                    }
+
                                                     router.delete(
                                                         procurements.partnerCandidates.destroy(
                                                             {
@@ -208,7 +219,7 @@ export function PartnerCandidatesCard({
                                                             preserveScroll: true,
                                                         },
                                                     );
-                                                }
+                                                })();
                                             }}
                                         >
                                             <Trash2 className="size-3.5" />

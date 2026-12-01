@@ -2,6 +2,7 @@ import { Head, router, useForm } from '@inertiajs/react';
 import { ChevronDown, Search, Wallet } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import { CurrencyInput } from '@/components/currency-input';
 import { EmptyState } from '@/components/empty-state';
 import InputError from '@/components/input-error';
@@ -253,16 +254,21 @@ export default function BudgetPlansIndex({
         );
     };
 
-    const remove = (plan: BudgetPlan) => {
-        if (
-            window.confirm(
-                `Hapus PRK "${plan.prk_induk}" dari perencanaan anggaran?`,
-            )
-        ) {
-            router.delete(budgetPlans.destroy(plan.id).url, {
-                preserveScroll: true,
-            });
+    const remove = async (plan: BudgetPlan) => {
+        const confirmed = await confirmAction({
+            title: 'Hapus Perencanaan Anggaran',
+            description: `PRK "${plan.prk_induk}" akan dihapus dari daftar perencanaan anggaran.`,
+            confirmLabel: 'Hapus',
+            variant: 'destructive',
+        });
+
+        if (!confirmed) {
+            return;
         }
+
+        router.delete(budgetPlans.destroy(plan.id).url, {
+            preserveScroll: true,
+        });
     };
 
     const openCreateModal = (typeValue: string) => {

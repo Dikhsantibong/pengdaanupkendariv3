@@ -1,6 +1,7 @@
 import { Head, router, useForm } from '@inertiajs/react';
 import { Database, Pencil, Plus, Power, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { FieldControl } from '@/components/master-data-page';
 import type {
@@ -399,11 +400,21 @@ function MethodSection({
                                             variant="ghost"
                                             className="text-destructive hover:text-destructive"
                                             onClick={() => {
-                                                if (
-                                                    window.confirm(
-                                                        `Nonaktifkan "${record.name}"? Data pengadaan lama tetap utuh.`,
-                                                    )
-                                                ) {
+                                                void (async () => {
+                                                    const confirmed =
+                                                        await confirmAction({
+                                                            title: 'Nonaktifkan Metode Pemilihan',
+                                                            description: `Data "${record.name}" akan dinonaktifkan dari daftar aktif. Data pengadaan lama tetap utuh.`,
+                                                            confirmLabel:
+                                                                'Nonaktifkan',
+                                                            variant:
+                                                                'destructive',
+                                                        });
+
+                                                    if (!confirmed) {
+                                                        return;
+                                                    }
+
                                                     router.delete(
                                                         config.destroyUrl(
                                                             record,
@@ -412,7 +423,7 @@ function MethodSection({
                                                             preserveScroll: true,
                                                         },
                                                     );
-                                                }
+                                                })();
                                             }}
                                         >
                                             <Power className="size-3.5" />

@@ -8,6 +8,7 @@ import {
     Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -157,12 +158,22 @@ function RequestItem({ row }: { row: AssessmentRequestRow }) {
             },
         );
 
-    const remove = () => {
-        if (window.confirm('Hapus request ini dari daftar?')) {
-            router.delete(vendorAssessments.requests.destroy(row.id).url, {
-                preserveScroll: true,
-            });
+    const remove = async () => {
+        const confirmed = await confirmAction({
+            title: 'Hapus Request Penilaian',
+            description:
+                'Request penilaian ini akan dihapus dari daftar penilaian mitra.',
+            confirmLabel: 'Hapus',
+            variant: 'destructive',
+        });
+
+        if (!confirmed) {
+            return;
         }
+
+        router.delete(vendorAssessments.requests.destroy(row.id).url, {
+            preserveScroll: true,
+        });
     };
 
     return (

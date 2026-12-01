@@ -8,6 +8,7 @@ import {
     Upload,
 } from 'lucide-react';
 import { useRef } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import {
@@ -61,16 +62,25 @@ export function SignedUploadDeleteButton({
 
     const routeArgs = { procurement: procurementId, document: documentId };
 
-    const remove = (file: SignedUpload) => {
-        if (window.confirm(`Hapus berkas ${file.file_name}?`)) {
-            router.delete(
-                procurements.documents.signed.destroy({
-                    ...routeArgs,
-                    upload: file.id,
-                }).url,
-                { preserveScroll: true },
-            );
+    const remove = async (file: SignedUpload) => {
+        const confirmed = await confirmAction({
+            title: 'Hapus Berkas',
+            description: `Berkas "${file.file_name}" akan dihapus dari daftar unggahan.`,
+            confirmLabel: 'Hapus',
+            variant: 'destructive',
+        });
+
+        if (!confirmed) {
+            return;
         }
+
+        router.delete(
+            procurements.documents.signed.destroy({
+                ...routeArgs,
+                upload: file.id,
+            }).url,
+            { preserveScroll: true },
+        );
     };
 
     const buttonClass =
@@ -121,18 +131,25 @@ export function SignedUploadDeleteButton({
                 <DropdownMenuItem
                     variant="destructive"
                     onSelect={() => {
-                        if (
-                            window.confirm(
-                                `Hapus semua ${uploads.length} berkas?`,
-                            )
-                        ) {
+                        void (async () => {
+                            const confirmed = await confirmAction({
+                                title: 'Hapus Semua Berkas',
+                                description: `Seluruh ${uploads.length} berkas unggahan pada dokumen ini akan dihapus.`,
+                                confirmLabel: 'Hapus Semua',
+                                variant: 'destructive',
+                            });
+
+                            if (!confirmed) {
+                                return;
+                            }
+
                             router.delete(
                                 procurements.documents.signed.destroyAll(
                                     routeArgs,
                                 ).url,
                                 { preserveScroll: true },
                             );
-                        }
+                        })();
                     }}
                 >
                     Hapus semua berkas

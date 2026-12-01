@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
     Archive,
+    ArchiveX,
     BadgeCheck,
     Building2,
     CalendarClock,
@@ -137,6 +138,11 @@ export function AppSidebar() {
                     href: procurements.index(),
                     icon: ClipboardList,
                     matchNested: true,
+                },
+                {
+                    title: 'Dibatalkan & Dihapus',
+                    href: procurements.archived.index(),
+                    icon: ArchiveX,
                 },
                 ...(permissions.assignPic
                     ? [

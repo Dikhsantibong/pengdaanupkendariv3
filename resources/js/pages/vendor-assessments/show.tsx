@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { AssessmentSendPanel } from '@/components/assessment-send-panel';
+import { confirmAction } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -271,17 +272,25 @@ export default function ShowVendorAssessment({
                             <Button
                                 variant="destructive"
                                 onClick={() => {
-                                    if (
-                                        window.confirm(
-                                            'Arsipkan formulir penilaian ini?',
-                                        )
-                                    ) {
+                                    void (async () => {
+                                        const confirmed = await confirmAction({
+                                            title: 'Arsipkan Formulir Penilaian',
+                                            description:
+                                                'Formulir penilaian mitra ini akan diarsipkan.',
+                                            confirmLabel: 'Arsipkan',
+                                            variant: 'destructive',
+                                        });
+
+                                        if (!confirmed) {
+                                            return;
+                                        }
+
                                         router.delete(
                                             vendorAssessments.destroy(
                                                 assessment.id,
                                             ).url,
                                         );
-                                    }
+                                    })();
                                 }}
                             >
                                 <Trash2 className="size-4" />

@@ -15,6 +15,7 @@ import {
     Upload,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { DecisionControls } from '@/components/procurement/decision-controls';
 import {
@@ -377,28 +378,35 @@ export function AmendmentTab({
                                 highlighted={amendment.id === first?.id}
                                 onOpen={() => open(amendment.id)}
                                 onDelete={() => {
-                                    if (
-                                        !window.confirm(
-                                            `Hapus Amandemen ${amendment.roman}? Permohonan, berkas unggahan, dan draf dokumennya ikut terhapus dan tidak dapat dikembalikan.`,
-                                        )
-                                    ) {
-                                        return;
-                                    }
+                                    void (async () => {
+                                        const confirmed = await confirmAction({
+                                            title: 'Hapus Amandemen',
+                                            description: `Amandemen ${amendment.roman} akan dihapus permanen. Permohonan, berkas unggahan, dan draf dokumennya ikut terhapus.`,
+                                            confirmLabel: 'Hapus Amandemen',
+                                            variant: 'destructive',
+                                        });
 
-                                    router.delete(
-                                        procurements.amendments.destroy({
-                                            procurement: procurementId,
-                                            amendment: amendment.id,
-                                        }).url,
-                                        {
-                                            preserveScroll: true,
-                                            onSuccess: () => {
-                                                if (openId === amendment.id) {
-                                                    open(null);
-                                                }
+                                        if (!confirmed) {
+                                            return;
+                                        }
+
+                                        router.delete(
+                                            procurements.amendments.destroy({
+                                                procurement: procurementId,
+                                                amendment: amendment.id,
+                                            }).url,
+                                            {
+                                                preserveScroll: true,
+                                                onSuccess: () => {
+                                                    if (
+                                                        openId === amendment.id
+                                                    ) {
+                                                        open(null);
+                                                    }
+                                                },
                                             },
-                                        },
-                                    );
+                                        );
+                                    })();
                                 }}
                             />
                         ))}

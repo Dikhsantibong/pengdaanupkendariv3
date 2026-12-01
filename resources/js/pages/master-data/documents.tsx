@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import { PdfPreview } from '@/components/document-editor/pdf-preview';
 import { EmptyState } from '@/components/empty-state';
 import InputError from '@/components/input-error';
@@ -494,18 +495,25 @@ function DocumentDetail({
                                 variant="ghost"
                                 className="text-destructive hover:text-destructive"
                                 onClick={() => {
-                                    if (
-                                        window.confirm(
-                                            `Nonaktifkan "${record.name}"? Dokumen yang sudah dibuat tetap utuh.`,
-                                        )
-                                    ) {
+                                    void (async () => {
+                                        const confirmed = await confirmAction({
+                                            title: 'Nonaktifkan Dokumen Master',
+                                            description: `Jenis dokumen "${record.name}" akan dinonaktifkan dari daftar aktif. Dokumen yang sudah dibuat tetap utuh.`,
+                                            confirmLabel: 'Nonaktifkan',
+                                            variant: 'destructive',
+                                        });
+
+                                        if (!confirmed) {
+                                            return;
+                                        }
+
                                         router.delete(
                                             masterData.documentTypes.destroy(
                                                 record.id,
                                             ).url,
                                             { preserveScroll: true },
                                         );
-                                    }
+                                    })();
                                 }}
                             >
                                 <Power className="size-3.5" />
@@ -934,11 +942,21 @@ function DocumentWorkspace({
                                             variant="ghost"
                                             className="text-destructive hover:text-destructive"
                                             onClick={() => {
-                                                if (
-                                                    window.confirm(
-                                                        `Arsipkan template ${template.name} v${template.version}? Dokumen yang sudah digenerate tidak berubah.`,
-                                                    )
-                                                ) {
+                                                void (async () => {
+                                                    const confirmed =
+                                                        await confirmAction({
+                                                            title: 'Arsipkan Template Dokumen',
+                                                            description: `Template "${template.name} v${template.version}" akan diarsipkan. Dokumen yang sudah digenerate tidak berubah.`,
+                                                            confirmLabel:
+                                                                'Arsipkan',
+                                                            variant:
+                                                                'destructive',
+                                                        });
+
+                                                    if (!confirmed) {
+                                                        return;
+                                                    }
+
                                                     router.delete(
                                                         masterData.documentTemplates.destroy(
                                                             template.id,
@@ -947,7 +965,7 @@ function DocumentWorkspace({
                                                             preserveScroll: true,
                                                         },
                                                     );
-                                                }
+                                                })();
                                             }}
                                         >
                                             <Archive className="size-3.5" />

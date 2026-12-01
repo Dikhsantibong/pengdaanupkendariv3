@@ -9,6 +9,7 @@ import {
     Search,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import { DataPagination } from '@/components/data-pagination';
 import { EmptyState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
@@ -479,11 +480,23 @@ export default function DocumentTemplates({
                                                 variant="ghost"
                                                 className="text-destructive hover:text-destructive"
                                                 onClick={() => {
-                                                    if (
-                                                        window.confirm(
-                                                            `Arsipkan template ${template.name} v${template.version}? Dokumen yang sudah digenerate tidak berubah.`,
-                                                        )
-                                                    ) {
+                                                    void (async () => {
+                                                        const confirmed =
+                                                            await confirmAction(
+                                                                {
+                                                                    title: 'Arsipkan Template Dokumen',
+                                                                    description: `Template "${template.name} v${template.version}" akan diarsipkan. Dokumen yang sudah digenerate tidak berubah.`,
+                                                                    confirmLabel:
+                                                                        'Arsipkan',
+                                                                    variant:
+                                                                        'destructive',
+                                                                },
+                                                            );
+
+                                                        if (!confirmed) {
+                                                            return;
+                                                        }
+
                                                         router.delete(
                                                             masterData.documentTemplates.destroy(
                                                                 template.id,
@@ -492,7 +505,7 @@ export default function DocumentTemplates({
                                                                 preserveScroll: true,
                                                             },
                                                         );
-                                                    }
+                                                    })();
                                                 }}
                                             >
                                                 <Archive className="size-3.5" />

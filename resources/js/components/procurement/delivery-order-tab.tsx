@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { ClipboardEvent } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { DecisionControls } from '@/components/procurement/decision-controls';
 import {
@@ -440,28 +441,35 @@ export function DeliveryOrderTab({
                                 highlighted={order.id === first?.id}
                                 onOpen={() => open(order.id)}
                                 onDelete={() => {
-                                    if (
-                                        !window.confirm(
-                                            `Hapus DO ke-${order.sequence}? Permohonan, rincian, berkas unggahan, dan draf dokumennya ikut terhapus dan tidak dapat dikembalikan.`,
-                                        )
-                                    ) {
-                                        return;
-                                    }
+                                    void (async () => {
+                                        const confirmed = await confirmAction({
+                                            title: 'Hapus Delivery Order',
+                                            description: `Delivery Order ke-${order.sequence} beserta permohonan, rincian, berkas unggahan, dan draf dokumennya akan dihapus permanen.`,
+                                            confirmLabel: 'Hapus DO',
+                                            variant: 'destructive',
+                                        });
 
-                                    router.delete(
-                                        procurements.deliveryOrders.destroy({
-                                            procurement: procurementId,
-                                            order: order.id,
-                                        }).url,
-                                        {
-                                            preserveScroll: true,
-                                            onSuccess: () => {
-                                                if (openId === order.id) {
-                                                    open(null);
-                                                }
+                                        if (!confirmed) {
+                                            return;
+                                        }
+
+                                        router.delete(
+                                            procurements.deliveryOrders.destroy(
+                                                {
+                                                    procurement: procurementId,
+                                                    order: order.id,
+                                                },
+                                            ).url,
+                                            {
+                                                preserveScroll: true,
+                                                onSuccess: () => {
+                                                    if (openId === order.id) {
+                                                        open(null);
+                                                    }
+                                                },
                                             },
-                                        },
-                                    );
+                                        );
+                                    })();
                                 }}
                             />
                         ))}

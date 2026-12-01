@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/page-header';
@@ -290,18 +291,30 @@ export function MasterDataPage<T extends MasterRecord>({
                                                 variant="ghost"
                                                 className="text-destructive hover:text-destructive"
                                                 onClick={() => {
-                                                    if (
-                                                        window.confirm(
-                                                            `Nonaktifkan "${String(record[nameKey])}"? Data pengadaan lama tetap utuh.`,
-                                                        )
-                                                    ) {
+                                                    void (async () => {
+                                                        const confirmed =
+                                                            await confirmAction(
+                                                                {
+                                                                    title: 'Nonaktifkan Data Master',
+                                                                    description: `Data "${String(record[nameKey])}" akan dinonaktifkan dari daftar aktif. Data pengadaan lama tetap utuh.`,
+                                                                    confirmLabel:
+                                                                        'Nonaktifkan',
+                                                                    variant:
+                                                                        'destructive',
+                                                                },
+                                                            );
+
+                                                        if (!confirmed) {
+                                                            return;
+                                                        }
+
                                                         router.delete(
                                                             destroyUrl(record),
                                                             {
                                                                 preserveScroll: true,
                                                             },
                                                         );
-                                                    }
+                                                    })();
                                                 }}
                                             >
                                                 <Power className="size-3.5" />

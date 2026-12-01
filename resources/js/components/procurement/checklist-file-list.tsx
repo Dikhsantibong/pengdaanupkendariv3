@@ -8,6 +8,7 @@ import {
     Upload,
 } from 'lucide-react';
 import { useRef } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import {
     UploadedFileRows,
@@ -95,17 +96,26 @@ export function ChecklistFileList({
         );
     };
 
-    const remove = (file: ChecklistFile) => {
-        if (window.confirm(`Hapus berkas ${file.file_name}?`)) {
-            router.delete(
-                procurements.checklists.files.destroy({
-                    procurement: procurementId,
-                    checklist: checklistId,
-                    file: file.id,
-                }).url,
-                { preserveScroll: true },
-            );
+    const remove = async (file: ChecklistFile) => {
+        const confirmed = await confirmAction({
+            title: 'Hapus Berkas',
+            description: `Berkas "${file.file_name}" akan dihapus dari tahapan ini.`,
+            confirmLabel: 'Hapus',
+            variant: 'destructive',
+        });
+
+        if (!confirmed) {
+            return;
         }
+
+        router.delete(
+            procurements.checklists.files.destroy({
+                procurement: procurementId,
+                checklist: checklistId,
+                file: file.id,
+            }).url,
+            { preserveScroll: true },
+        );
     };
 
     // Laravel reports per-file problems as files.0, files.1 and so on.

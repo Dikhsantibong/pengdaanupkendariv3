@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import { DataPagination } from '@/components/data-pagination';
 import { EmptyState } from '@/components/empty-state';
 import InputError from '@/components/input-error';
@@ -322,12 +323,15 @@ export default function CoaRequestsIndex({
         );
     };
 
-    const handleCancel = (row: CoaRequestRow) => {
-        if (
-            !window.confirm(
-                `Batalkan request aktivasi COA ${row.coa_code}? Request akan ditarik dari antrean Keuangan dan dikembalikan ke Draft.`,
-            )
-        ) {
+    const handleCancel = async (row: CoaRequestRow) => {
+        const confirmed = await confirmAction({
+            title: 'Batalkan Request Aktivasi COA',
+            description: `Request aktivasi COA ${row.coa_code} akan ditarik dari antrean Keuangan dan dikembalikan ke status Draft.`,
+            confirmLabel: 'Batalkan Request',
+            variant: 'destructive',
+        });
+
+        if (!confirmed) {
             return;
         }
 
@@ -346,12 +350,15 @@ export default function CoaRequestsIndex({
         );
     };
 
-    const handleDelete = (row: CoaRequestRow) => {
-        if (
-            !window.confirm(
-                `Hapus draft request COA ${row.coa_code}? Tindakan ini tidak dapat dibatalkan.`,
-            )
-        ) {
+    const handleDelete = async (row: CoaRequestRow) => {
+        const confirmed = await confirmAction({
+            title: 'Hapus Draft Request COA',
+            description: `Draft request COA ${row.coa_code} akan dihapus permanen dan tidak dapat dikembalikan.`,
+            confirmLabel: 'Hapus Draft',
+            variant: 'destructive',
+        });
+
+        if (!confirmed) {
             return;
         }
 

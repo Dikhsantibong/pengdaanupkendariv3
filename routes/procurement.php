@@ -8,6 +8,7 @@ use App\Http\Controllers\ExecutionController;
 use App\Http\Controllers\MonitoringController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PlanningController;
+use App\Http\Controllers\ProcurementArchiveController;
 use App\Http\Controllers\ProcurementController;
 use App\Http\Controllers\Procurements\AmendmentController;
 use App\Http\Controllers\Procurements\ApprovalController;
@@ -33,6 +34,12 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::resource('procurements', ProcurementController::class);
+
+    Route::get('pengadaan-dibatalkan-dihapus', [ProcurementArchiveController::class, 'index'])
+        ->name('procurements.archived.index');
+    Route::post('pengadaan-dibatalkan-dihapus/{procurement}/pulihkan', [ProcurementArchiveController::class, 'restore'])
+        ->withTrashed()
+        ->name('procurements.archived.restore');
 
     Route::prefix('procurements/{procurement}')->name('procurements.')->group(function () {
         Route::put('pic', [PicAssignmentController::class, 'update'])->name('pic.update');

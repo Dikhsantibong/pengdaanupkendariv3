@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import {
     ChecklistFileList,
     LetterTemplateLink,
@@ -357,12 +358,15 @@ export function ChecklistSteps({
         );
     };
 
-    const remove = (row: ChecklistRow) => {
-        if (
-            !window.confirm(
-                `Hapus tahapan "${row.name}" dari pengadaan ini? Data Master dan pengadaan lain tidak berubah, dan tahapan ini dapat dipulihkan kapan saja.`,
-            )
-        ) {
+    const remove = async (row: ChecklistRow) => {
+        const confirmed = await confirmAction({
+            title: 'Hapus Tahapan',
+            description: `Tahapan "${row.name}" akan dihapus dari pengadaan ini. Data Master dan pengadaan lain tidak berubah, dan tahapan ini dapat dipulihkan kapan saja.`,
+            confirmLabel: 'Hapus Tahapan',
+            variant: 'destructive',
+        });
+
+        if (!confirmed) {
             return;
         }
 

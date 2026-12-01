@@ -8,6 +8,7 @@ import {
     Upload,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { confirmAction } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { withDownload } from '@/components/procurement/signed-upload-list';
 import { Button } from '@/components/ui/button';
@@ -73,8 +74,15 @@ export function SupportingDocuments({
         );
     };
 
-    const remove = (document: SupportingDocument) => {
-        if (!window.confirm(`Hapus dokumen pendukung ${document.file_name}?`)) {
+    const remove = async (document: SupportingDocument) => {
+        const confirmed = await confirmAction({
+            title: 'Hapus Dokumen Pendukung',
+            description: `Dokumen "${document.file_name}" akan dihapus dari pengadaan ini.`,
+            confirmLabel: 'Hapus',
+            variant: 'destructive',
+        });
+
+        if (!confirmed) {
             return;
         }
 
