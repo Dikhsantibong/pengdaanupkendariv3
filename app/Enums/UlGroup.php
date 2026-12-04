@@ -43,7 +43,7 @@ enum UlGroup: string
             self::WuaWua => ['PLTD Wua Wua', 'PLTD Langara'],
             self::Poasia => ['PLTD Poasia'],
             self::Kolaka => ['PLTD/G Kolaka', 'PLTD Lanipa Nipa', 'PLTM Mikuasi', 'PLTM Sabilambo'],
-            self::BauBau => ['PLTD Bau Bau', 'PLTD Pasarwajo', 'PLTD Rongi', 'PLTD Ereke', 'PLTD Raha', 'PLTD Wangi Wangi'],
+            self::BauBau => ['PLTD Bau Bau', 'PLTD Pasarwajo', 'PLTD Rongi', 'PLTM Winning', 'PLTD Ereke', 'PLTD Raha', 'PLTD Wangi Wangi'],
         };
     }
 

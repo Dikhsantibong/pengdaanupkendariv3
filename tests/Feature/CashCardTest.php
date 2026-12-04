@@ -7,6 +7,7 @@ use App\Enums\UlGroup;
 use App\Enums\UserRole;
 use App\Models\BudgetPlan;
 use App\Models\CashCard;
+use App\Models\CashCardItem;
 use App\Models\CoaRequest;
 use App\Models\User;
 use Database\Seeders\UserSeeder;
@@ -58,6 +59,8 @@ class CashCardTest extends TestCase
 
         $card = CashCard::query()->sole();
         $this->assertSame(CashCardState::MenungguManager, $card->state);
+        $this->assertSame('12500000.00', $card->value);
+        $this->assertCount(2, $card->items);
         $this->assertSame(UlGroup::Kolaka, $card->ul_group);
         $this->assertSame($this->manager->id, $card->manager_id);
         $this->assertSame('CC/'.now()->format('Y').'/0001', $card->number);
@@ -280,6 +283,64 @@ class CashCardTest extends TestCase
         $this->assertSame(UlGroup::WuaWua, $proposer->cashCardGroup());
     }
 
+    public function test_the_rincian_pekerjaan_sets_the_value_and_is_kept_in_order(): void
+    {
+        // Without a work item, or with an item missing its volume, unit or price.
+        $this->actingAs($this->proposer)
+            ->post(route('cash-cards.store'), $this->card(['item_rows' => []]))
+            ->assertSessionHasErrors('item_rows');
+        // Group headings are not used on a cash card.
+        $this->actingAs($this->proposer)
+            ->post(route('cash-cards.store'), $this->card(['item_rows' => [
+                ['kind' => 'group', 'description' => 'Material'],
+                ['kind' => 'item', 'description' => 'Filter oli', 'volume' => 1, 'unit' => 'Pcs', 'unit_price' => 100_000],
+            ]]))
+            ->assertSessionHasErrors('item_rows.0.kind');
+        $this->actingAs($this->proposer)
+            ->post(route('cash-cards.store'), $this->card(['item_rows' => [['kind' => 'item', 'description' => 'Filter oli', 'volume' => null, 'unit' => '', 'unit_price' => null]]]))
+            ->assertSessionHasErrors(['item_rows.0.volume', 'item_rows.0.unit', 'item_rows.0.unit_price']);
+        $this->actingAs($this->proposer)
+            ->post(route('cash-cards.store'), $this->card(['item_rows' => [['kind' => 'item', 'description' => 'Gratis', 'volume' => 1, 'unit' => 'Ls', 'unit_price' => 0]]]))
+            ->assertSessionHasErrors('item_rows');
+        $this->assertSame(0, CashCard::query()->count());
+
+        // A value typed by hand is ignored: the total of the items wins.
+        $this->actingAs($this->proposer)
+            ->post(route('cash-cards.store'), $this->card(['value' => 1]))
+            ->assertSessionHasNoErrors();
+
+        $card = CashCard::query()->sole();
+        $this->assertSame(CashCardState::Draft, $card->state);
+        $this->assertSame('12500000.00', $card->value);
+        $this->assertSame(
+            [['item', 'Filter oli', '2000000.00'], ['item', 'Jasa penggantian', '2500000.00']],
+            $card->items->map(fn ($item) => [$item->kind, $item->description, $item->unit_price])->all(),
+        );
+
+        // Changing the card replaces its items, and the value follows.
+        $this->actingAs($this->proposer)
+            ->put(route('cash-cards.update', $card), $this->card(['item_rows' => [
+                ['kind' => 'item', 'description' => 'Oli mesin', 'volume' => 2.5, 'unit' => 'Liter', 'unit_price' => 100_000],
+            ]]))
+            ->assertSessionHasNoErrors();
+
+        $card->refresh();
+        $this->assertSame('250000.00', $card->value);
+        $this->assertSame(['Oli mesin'], $card->items->pluck('description')->all());
+        $this->assertSame(1, CashCardItem::query()->count());
+
+        // The page hands the items over; deleting the card takes them along.
+        $this->actingAs($this->proposer)
+            ->get(route('cash-cards.index', ['view' => 'all']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('cards.data.0.items.0.description', 'Oli mesin')
+                ->where('cards.data.0.items.0.volume', 2.5)
+                ->where('cards.data.0.items.0.unit_price', 100000));
+
+        $this->actingAs($this->proposer)->delete(route('cash-cards.destroy', $card))->assertSessionHasNoErrors();
+        $this->assertSame(0, CashCardItem::query()->count());
+    }
+
     public function test_the_seeder_creates_the_four_manager_ul_accounts(): void
     {
         $this->seed(UserSeeder::class);
@@ -322,7 +383,11 @@ class CashCardTest extends TestCase
         return [
             'title' => 'Pembelian filter oli',
             'location' => 'PLTM Mikuasi',
-            'value' => 12_500_000,
+            // 5 x 2.000.000 + 1 x 2.500.000 = 12.500.000.
+            'item_rows' => [
+                ['kind' => 'item', 'description' => 'Filter oli', 'volume' => 5, 'unit' => 'Pcs', 'unit_price' => 2_000_000],
+                ['kind' => 'item', 'description' => 'Jasa penggantian', 'volume' => 1, 'unit' => 'Ls', 'unit_price' => 2_500_000],
+            ],
             'volume' => 5,
             'unit_of_measure' => 'Unit',
             'submit' => $submit,

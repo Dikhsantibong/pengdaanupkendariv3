@@ -340,6 +340,8 @@ export function ItemListCard({
     groupLetters = 'upper',
     onGroupLettersChange,
     draft = null,
+    descriptionLabel = 'Uraian Barang/Jasa',
+    allowGroups = true,
 }: {
     items: ProcurementItem[];
     editable: boolean;
@@ -354,6 +356,10 @@ export function ItemListCard({
     onGroupLettersChange?: (letters: GroupLetters) => void;
     /** The rows typed but not saved yet, kept by the editor. */
     draft?: ItemRowPayload[] | null;
+    /** The heading of the description column. */
+    descriptionLabel?: string;
+    /** Whether rows can be put under a group heading (Tambah Kelompok). */
+    allowGroups?: boolean;
 }) {
     // Unsaved rows win: the tab may close and open again before a save.
     const [rows, setRowsState] = useState<Row[]>(() =>
@@ -597,7 +603,7 @@ export function ItemListCard({
                                     No
                                 </th>
                                 <th className="px-2 py-2">
-                                    Uraian Barang/Jasa
+                                    {descriptionLabel}
                                 </th>
                                 {goodsColumns.map((column) => (
                                     <th
@@ -703,7 +709,7 @@ export function ItemListCard({
                                                     placeholder={
                                                         row.kind === 'group'
                                                             ? 'Nama kelompok'
-                                                            : 'Uraian barang/jasa'
+                                                            : descriptionLabel
                                                     }
                                                     onChange={(event) =>
                                                         update(index, {
@@ -951,20 +957,26 @@ export function ItemListCard({
                         <Plus className="size-3.5" />
                         Tambah Item
                     </Button>
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                            setRows([
-                                ...rows,
-                                { ...emptyItem(), kind: 'group', volume: '' },
-                            ])
-                        }
-                    >
-                        <FolderPlus className="size-3.5" />
-                        Tambah Kelompok
-                    </Button>
+                    {allowGroups && (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                                setRows([
+                                    ...rows,
+                                    {
+                                        ...emptyItem(),
+                                        kind: 'group',
+                                        volume: '',
+                                    },
+                                ])
+                            }
+                        >
+                            <FolderPlus className="size-3.5" />
+                            Tambah Kelompok
+                        </Button>
+                    )}
 
                     {hasGroups && onGroupLettersChange && (
                         <div

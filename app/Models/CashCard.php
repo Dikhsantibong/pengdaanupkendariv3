@@ -9,9 +9,11 @@ use Carbon\CarbonImmutable;
 use Database\Factories\CashCardFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * A cash card: a small spend raised by a pengusul UL for its UL (Central)
@@ -50,6 +52,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property-read User|null $financePic
  * @property-read User|null $financeSubmitter
  * @property-read User|null $processor
+ * @property-read Collection<int, CashCardItem> $items
  */
 #[Fillable(['title', 'location', 'value', 'volume', 'unit_of_measure'])]
 class CashCard extends Model
@@ -63,6 +66,16 @@ class CashCard extends Model
     protected $attributes = [
         'state' => 'draft',
     ];
+
+    /**
+     * Its Rincian Pekerjaan, in order: group headings and work items.
+     *
+     * @return HasMany<CashCardItem, $this>
+     */
+    public function items(): HasMany
+    {
+        return $this->hasMany(CashCardItem::class)->orderBy('sort_order')->orderBy('id');
+    }
 
     /**
      * Who raised it.

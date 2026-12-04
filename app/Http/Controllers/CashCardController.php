@@ -8,6 +8,7 @@ use App\Enums\UserRole;
 use App\Http\Requests\CashCards\CashCardRequest;
 use App\Models\BudgetPlan;
 use App\Models\CashCard;
+use App\Models\CashCardItem;
 use App\Models\CoaRequest;
 use App\Models\User;
 use App\Services\CashCardService;
@@ -47,7 +48,7 @@ class CashCardController extends Controller
         $awaiting = fn (): Builder => $this->awaiting($visible(), $user);
 
         $cards = ($filters['view'] === 'mine' && ! $user->isAdministrator() ? $awaiting() : $visible())
-            ->with(['proposer:id,name', 'manager:id,name', 'managerDecider:id,name', 'financePic:id,name,team_leader_id', 'financePic.teamLeader:id,name', 'financeSubmitter:id,name', 'processor:id,name'])
+            ->with(['items', 'proposer:id,name', 'manager:id,name', 'managerDecider:id,name', 'financePic:id,name,team_leader_id', 'financePic.teamLeader:id,name', 'financeSubmitter:id,name', 'processor:id,name'])
             ->when($filters['search'], fn (Builder $query, string $search) => $query->where(fn (Builder $inner) => $inner
                 ->where('title', 'like', "%{$search}%")
                 ->orWhere('number', 'like', "%{$search}%")
@@ -116,7 +117,7 @@ class CashCardController extends Controller
         /** @var User $user */
         $user = $request->user();
         $submit = $request->boolean('submit');
-        $this->cards->create($request->cardData(), $user, $submit);
+        $this->cards->create($request->cardData(), $request->itemRows(), $user, $submit);
 
         return $this->done($submit ? 'Cash card diajukan ke Manager UL.' : 'Cash card disimpan sebagai draft.');
     }
@@ -131,7 +132,7 @@ class CashCardController extends Controller
         /** @var User $user */
         $user = $request->user();
         $submit = $request->boolean('submit');
-        $this->cards->update($cashCard, $request->cardData(), $user, $submit);
+        $this->cards->update($cashCard, $request->cardData(), $request->itemRows(), $user, $submit);
 
         return $this->done($submit ? 'Cash card diajukan ke Manager UL.' : 'Cash card disimpan.');
     }
@@ -301,6 +302,14 @@ class CashCardController extends Controller
             'value' => (float) $card->value,
             'volume' => (float) $card->volume,
             'unit_of_measure' => $card->unit_of_measure,
+            'items' => $card->items->map(fn (CashCardItem $item): array => [
+                'id' => $item->id,
+                'kind' => $item->kind,
+                'description' => $item->description,
+                'volume' => $item->volume === null ? null : (float) $item->volume,
+                'unit' => $item->unit,
+                'unit_price' => $item->unit_price === null ? null : (float) $item->unit_price,
+            ])->values()->all(),
             'state' => $card->state->value,
             'state_label' => $card->state->label(),
             'proposer' => $card->proposer->name,

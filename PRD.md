@@ -1542,12 +1542,18 @@ Setiap peran punya dashboard sendiri yang hanya menampilkan data yang berkaitan 
 
 Menu **Cash Card** (`/cash-card`, halaman `cash-cards/index`) untuk pengajuan cash card dari Unit Layanan.
 
-- **Isian pengusul:** Judul Pekerjaan, Unit / Central, Nilai (Rp), Volume, Satuan.
+- **Isian pengusul:** Judul Pekerjaan, Unit / Central, **Rincian Pekerjaan**, Volume, dan Satuan.
+- **Rincian Pekerjaan:** tabel bergaya Rincian Item di editor dokumen (contohnya BA Negosiasi), dengan komponen yang sama `ItemListCard`.
+  - Kolom: No, Uraian Pekerjaan, Volume, Satuan, Harga Satuan, Jumlah.
+  - Hanya ada tombol **Tambah Item**, tanpa kelompok. Baris bisa disisipkan, dinaikkan/diturunkan, dan dihapus, serta ditempel langsung dari Excel.
+  - Minimal 1 item pekerjaan. Setiap item wajib punya volume, satuan, dan harga satuan.
+  - **Nilai cash card = total Jumlah** (volume × harga satuan), dihitung otomatis dan tidak diketik manual.
+  - Rincian tersimpan di tabel `cash_card_items` (`kind` selalu `item`, `description`, `volume`, `unit`, `unit_price`, `sort_order`) dan diganti utuh setiap kali cash card disimpan. Rincian ikut tampil (hanya baca) di detail cash card.
 - **Pilihan Unit / Central per UL** (`App\Enums\UlGroup`). Selalu ada pilihan *Central*, ditambah unit UL tersebut:
   - ULPLTD Wua Wua: PLTD Wua Wua, PLTD Langara
   - ULPLTD Poasia: PLTD Poasia
   - ULPLTD Kolaka: PLTD/G Kolaka, PLTD Lanipa Nipa, PLTM Mikuasi, PLTM Sabilambo
-  - ULPLTD Bau Bau: PLTD Bau Bau, PLTD Pasarwajo, PLTD Rongi, PLTD Ereke, PLTD Raha, PLTD Wangi Wangi
+  - ULPLTD Bau Bau: PLTD Bau Bau, PLTD Pasarwajo, PLTD Rongi, PLTM Winning, PLTD Ereke, PLTD Raha, PLTD Wangi Wangi
 - **Alur** (`App\Enums\CashCardState`):
   1. **Draft** → Pengusul UL mengajukan. Nomor dibuat otomatis `CC/{tahun}/{0001}`. Status: *Menunggu Manager UL*.
   2. **Manager UL** (TL pengusul) menyetujui, atau mengembalikan dengan catatan wajib (status *Dikembalikan*, bisa diperbaiki lalu diajukan ulang).
@@ -3537,3 +3543,11 @@ DO dan amandemen kini berjalan dengan alur yang **sama**:
 
 - `UserSeeder` menambah 4 akun *Pengusul Cash Card (UL)*, satu di bawah setiap Manager UL: `pengusul.ul.{wuawua,poasia,kolaka,baubau}@upkendari.test`. Kolom TL langsung terisi Manager UL yang sesuai, sehingga pilihan Unit / Central mengikuti UL tersebut. Kata sandi akun lama tidak diubah saat seeder dijalankan ulang.
 - **Test:** `CashCardTest::test_the_seeder_creates_a_pengusul_cash_card_under_each_manager_ul`.
+
+### Rincian Pekerjaan pada Cash Card (4 Desember 2026)
+
+- Form cash card kini berisi **Rincian Pekerjaan**: poin-poin pekerjaan dengan volume, satuan, dan harga satuan masing-masing, tampil seperti tabel Rincian Item di editor dokumen (tempel dari Excel, total otomatis), tanpa kelompok, hanya tombol Tambah Item.
+- Nilai cash card dihitung dari total rincian. Isian Nilai manual dihapus. Detail cash card menampilkan tabel rinciannya.
+- `ItemListCard` mendapat prop `descriptionLabel` (bawaan "Uraian Barang/Jasa") dan `allowGroups` (bawaan `true`; cash card memakai `false`), sehingga editor dokumen tidak berubah. Server menolak baris kelompok pada cash card.
+- **Migrasi:** `2026_12_04_023940_create_cash_card_items_table`.
+- **Test:** `CashCardTest::test_the_rincian_pekerjaan_sets_the_value_and_is_kept_in_order` (baru); test alur ikut memakai rincian.

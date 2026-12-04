@@ -13,14 +13,18 @@ import {
     Settings2,
     Trash2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { confirmAction } from '@/components/confirm-dialog';
-import { CurrencyInput } from '@/components/currency-input';
 import { DataPagination } from '@/components/data-pagination';
 import { EmptyState } from '@/components/empty-state';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/page-header';
+import { ItemListCard } from '@/components/procurement/item-list-card';
+import type {
+    ItemRowPayload,
+    ProcurementItem,
+} from '@/components/procurement/item-list-card';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -45,6 +49,16 @@ import { cn } from '@/lib/utils';
 import cashCards from '@/routes/cash-cards';
 import type { Paginated } from '@/types/procurement';
 
+/** A row of the Rincian Pekerjaan: a group heading or a work item. */
+type CashCardItem = {
+    id: number;
+    kind: 'group' | 'item';
+    description: string;
+    volume: number | null;
+    unit: string | null;
+    unit_price: number | null;
+};
+
 type CashCard = {
     id: number;
     number: string | null;
@@ -55,6 +69,7 @@ type CashCard = {
     value: number;
     volume: number;
     unit_of_measure: string;
+    items: CashCardItem[];
     state: string;
     state_label: string;
     proposer: string;
@@ -565,11 +580,44 @@ function SettingsPanel({ settings }: { settings: Settings }) {
 type CardFormValues = {
     title: string;
     location: string;
-    value: number;
     volume: string;
     unit_of_measure: string;
+    item_rows: ItemRowPayload[];
     submit: boolean;
 };
+
+/** The grid takes its rows as a draft; it keeps no saved items of its own. */
+const NO_SAVED_ITEMS: ProcurementItem[] = [];
+
+/** A card's Rincian Pekerjaan as the item grid takes it. */
+function rowsOf(items: CashCardItem[]): ItemRowPayload[] {
+    return items.map((item) => ({
+        id: item.id,
+        kind: item.kind,
+        description: item.description,
+        part_number: null,
+        volume: item.volume,
+        unit: item.unit,
+        price_before: null,
+        unit_price: item.unit_price,
+        previous_po_number: null,
+        previous_po_date: null,
+        previous_supplier: null,
+        previous_price: null,
+        quotes: {},
+    }));
+}
+
+/** The card's value: each work item's volume times its unit price. */
+function totalOf(rows: ItemRowPayload[]): number {
+    return rows.reduce(
+        (sum, row) =>
+            row.kind === 'item'
+                ? sum + (row.volume ?? 0) * (row.unit_price ?? 0)
+                : sum,
+        0,
+    );
+}
 
 /** The pengusul UL writes or corrects a cash card. */
 function CardFormDialog({
@@ -586,11 +634,13 @@ function CardFormDialog({
     const form = useForm<CardFormValues>({
         title: '',
         location: '',
-        value: 0,
         volume: '',
         unit_of_measure: '',
+        item_rows: [],
         submit: false,
     });
+    // The grid is drawn afresh, from the card's rows, each time it opens.
+    const initialRows = useMemo(() => rowsOf(card?.items ?? []), [card]);
 
     useEffect(() => {
         if (!open) {
@@ -601,9 +651,9 @@ function CardFormDialog({
         form.setData({
             title: card?.title ?? '',
             location: card?.location ?? '',
-            value: card?.value ?? 0,
             volume: card ? String(card.volume) : '',
             unit_of_measure: card?.unit_of_measure ?? '',
+            item_rows: rowsOf(card?.items ?? []),
             submit: false,
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -625,7 +675,7 @@ function CardFormDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-lg">
+            <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-5xl">
                 <DialogHeader>
                     <DialogTitle>
                         {card ? 'Ubah Cash Card' : 'Ajukan Cash Card'}
@@ -669,15 +719,39 @@ function CardFormDialog({
                         <InputError message={form.errors.location} />
                     </div>
                     <div className="grid gap-1.5">
-                        <Label htmlFor="cc-value">Nilai</Label>
-                        <CurrencyInput
-                            id="cc-value"
-                            value={form.data.value}
-                            onValueChange={(value) =>
-                                form.setData('value', value)
+                        <div className="flex flex-wrap items-end justify-between gap-2">
+                            <div>
+                                <Label>Rincian Pekerjaan</Label>
+                                <p className="text-xs text-muted-foreground">
+                                    Poin-poin pekerjaan, masing-masing dengan
+                                    volume dan harga satuannya.
+                                </p>
+                            </div>
+                            <div className="text-right">
+                                <p className="text-xs text-muted-foreground">
+                                    Nilai Cash Card
+                                </p>
+                                <p className="tabular text-base font-semibold">
+                                    {formatCurrency(
+                                        totalOf(form.data.item_rows),
+                                    )}
+                                </p>
+                            </div>
+                        </div>
+                        <ItemListCard
+                            key={`${open}-${card?.id ?? 'new'}`}
+                            items={NO_SAVED_ITEMS}
+                            draft={initialRows}
+                            layout="spk"
+                            editable
+                            descriptionLabel="Uraian Pekerjaan"
+                            allowGroups={false}
+                            errors={form.errors as Record<string, string>}
+                            onRowsChange={(rows) =>
+                                form.setData('item_rows', rows)
                             }
                         />
-                        <InputError message={form.errors.value} />
+                        <InputError message={form.errors.item_rows} />
                     </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="grid gap-1.5">
@@ -784,7 +858,7 @@ function DetailDialog({
             open={card !== null}
             onOpenChange={(open) => !open && onClose()}
         >
-            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                 {card && (
                     <>
                         <DialogHeader>
@@ -845,6 +919,23 @@ function DetailDialog({
                                     : '—'}
                             </Field>
                         </dl>
+
+                        {card.items.length > 0 && (
+                            <div className="grid gap-1.5">
+                                <p className="text-xs font-semibold text-muted-foreground uppercase">
+                                    Rincian Pekerjaan
+                                </p>
+                                <ItemListCard
+                                    key={card.id}
+                                    items={NO_SAVED_ITEMS}
+                                    draft={rowsOf(card.items)}
+                                    layout="spk"
+                                    editable={false}
+                                    descriptionLabel="Uraian Pekerjaan"
+                                    onRowsChange={() => undefined}
+                                />
+                            </div>
+                        )}
 
                         {(card.prk_number || card.coa_code) && (
                             <dl className="grid gap-3 rounded-md border border-border p-3 sm:grid-cols-2">

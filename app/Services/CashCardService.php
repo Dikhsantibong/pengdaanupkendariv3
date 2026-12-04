@@ -20,9 +20,10 @@ class CashCardService
     /**
      * Raise a new cash card, as a draft or straight to the Manager UL.
      *
-     * @param  array{title: string, location: string, value: numeric-string|int|float, volume: numeric-string|int|float, unit_of_measure: string}  $data
+     * @param  array{title: string, location: string, value: float, volume: numeric-string|int|float, unit_of_measure: string}  $data
+     * @param  list<array{kind: string, description: string, volume: float|null, unit: string|null, unit_price: float|null}>  $items
      */
-    public function create(array $data, User $proposer, bool $submit): CashCard
+    public function create(array $data, array $items, User $proposer, bool $submit): CashCard
     {
         $group = $proposer->cashCardGroup();
 
@@ -31,11 +32,16 @@ class CashCardService
         }
 
         $card = new CashCard($data);
-        $card->forceFill([
-            'ul_group' => $group,
-            'proposed_by' => $proposer->id,
-            'state' => CashCardState::Draft,
-        ])->save();
+
+        DB::transaction(function () use ($card, $group, $proposer, $items): void {
+            $card->forceFill([
+                'ul_group' => $group,
+                'proposed_by' => $proposer->id,
+                'state' => CashCardState::Draft,
+            ])->save();
+
+            $this->replaceItems($card, $items);
+        });
 
         if ($submit) {
             $this->submit($card, $proposer);
@@ -47,17 +53,38 @@ class CashCardService
     /**
      * Change a draft or returned card, and submit it when asked.
      *
-     * @param  array{title: string, location: string, value: numeric-string|int|float, volume: numeric-string|int|float, unit_of_measure: string}  $data
+     * @param  array{title: string, location: string, value: float, volume: numeric-string|int|float, unit_of_measure: string}  $data
+     * @param  list<array{kind: string, description: string, volume: float|null, unit: string|null, unit_price: float|null}>  $items
      */
-    public function update(CashCard $card, array $data, User $proposer, bool $submit): CashCard
+    public function update(CashCard $card, array $data, array $items, User $proposer, bool $submit): CashCard
     {
-        $card->fill($data)->save();
+        DB::transaction(function () use ($card, $data, $items): void {
+            $card->fill($data)->save();
+            $this->replaceItems($card, $items);
+        });
 
         if ($submit) {
             $this->submit($card, $proposer);
         }
 
         return $card;
+    }
+
+    /**
+     * Put the Rincian Pekerjaan in place of the card's current one, in the
+     * order typed.
+     *
+     * @param  list<array{kind: string, description: string, volume: float|null, unit: string|null, unit_price: float|null}>  $items
+     */
+    protected function replaceItems(CashCard $card, array $items): void
+    {
+        $card->items()->delete();
+        $card->items()->createMany(array_map(
+            fn (array $item, int $index): array => [...$item, 'sort_order' => $index],
+            $items,
+            array_keys($items),
+        ));
+        $card->unsetRelation('items');
     }
 
     /**
