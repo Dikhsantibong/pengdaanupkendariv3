@@ -21,7 +21,7 @@ class CashCardFactory extends Factory
     public function definition(): array
     {
         return [
-            'title' => 'Pembelian '.fake()->words(3, true),
+            'title' => 'Pembelian '.fake()->word(),
             'ul_group' => UlGroup::WuaWua,
             'location' => 'PLTD Wua Wua',
             'value' => fake()->numberBetween(1, 50) * 1_000_000,

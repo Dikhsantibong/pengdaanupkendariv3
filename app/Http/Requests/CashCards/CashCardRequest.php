@@ -24,21 +24,24 @@ class CashCardRequest extends FormRequest
     {
         /** @var User $user */
         $user = $this->user();
+        // Without a Rincian Pekerjaan, the card's own value, volume and unit
+        // are typed; with one, the value is its total and they are not asked.
+        $withoutItems = fn (): bool => ! $this->hasItems();
 
         return [
             'title' => ['required', 'string', 'max:255'],
             'location' => ['required', 'string', Rule::in($user->cashCardGroup()?->locations() ?? [])],
-            // The Rincian Pekerjaan: work items only (no group headings), each
-            // with its own volume, unit and unit price. The card's value is
-            // their total.
-            'item_rows' => ['required', 'array', 'min:1', 'max:300'],
+            'value' => [Rule::excludeIf(fn (): bool => $this->hasItems()), 'required', 'numeric', 'min:1', 'max:999999999999999'],
+            'volume' => [Rule::excludeIf(fn (): bool => $this->hasItems()), Rule::requiredIf($withoutItems), 'numeric', 'min:0.01', 'max:999999999999'],
+            'unit_of_measure' => [Rule::excludeIf(fn (): bool => $this->hasItems()), Rule::requiredIf($withoutItems), 'string', 'max:50'],
+            // The Rincian Pekerjaan, optional: work items only (no group
+            // headings), each with its own volume, unit and unit price.
+            'item_rows' => ['nullable', 'array', 'max:300'],
             'item_rows.*.kind' => ['required', Rule::in([CashCardItem::KIND_ITEM])],
             'item_rows.*.description' => ['required', 'string', 'max:2000'],
             'item_rows.*.volume' => ['exclude_unless:item_rows.*.kind,item', 'required', 'numeric', 'min:0.01', 'max:999999999999'],
             'item_rows.*.unit' => ['exclude_unless:item_rows.*.kind,item', 'required', 'string', 'max:50'],
             'item_rows.*.unit_price' => ['exclude_unless:item_rows.*.kind,item', 'required', 'numeric', 'min:0', 'max:999999999999999'],
-            'volume' => ['required', 'numeric', 'min:0.01', 'max:999999999999'],
-            'unit_of_measure' => ['required', 'string', 'max:50'],
             'submit' => ['sometimes', 'boolean'],
         ];
     }
@@ -53,13 +56,14 @@ class CashCardRequest extends FormRequest
         return [
             'title' => 'judul pekerjaan',
             'location' => 'unit / central',
+            'value' => 'nilai',
+            'volume' => 'volume',
+            'unit_of_measure' => 'satuan',
             'item_rows' => 'rincian pekerjaan',
             'item_rows.*.description' => 'uraian pekerjaan',
             'item_rows.*.volume' => 'volume',
             'item_rows.*.unit' => 'satuan',
             'item_rows.*.unit_price' => 'harga satuan',
-            'volume' => 'volume',
-            'unit_of_measure' => 'satuan',
         ];
     }
 
@@ -76,15 +80,7 @@ class CashCardRequest extends FormRequest
                     return;
                 }
 
-                $items = array_filter($this->itemRows(), fn (array $row): bool => $row['kind'] === CashCardItem::KIND_ITEM);
-
-                if ($items === []) {
-                    $validator->errors()->add('item_rows', 'Rincian pekerjaan minimal berisi 1 item pekerjaan.');
-
-                    return;
-                }
-
-                if ($this->total() < 1) {
+                if ($this->hasItems() && $this->total() < 1) {
                     $validator->errors()->add('item_rows', 'Total nilai rincian pekerjaan harus lebih dari 0.');
                 }
             },
@@ -92,17 +88,37 @@ class CashCardRequest extends FormRequest
     }
 
     /**
-     * The card's fields, without the submit flag. Its value is the total of
-     * its Rincian Pekerjaan.
+     * Whether the card comes with a Rincian Pekerjaan.
+     */
+    public function hasItems(): bool
+    {
+        $rows = $this->input('item_rows');
+
+        return is_array($rows) && $rows !== [];
+    }
+
+    /**
+     * The card's fields, without the submit flag. With a Rincian Pekerjaan,
+     * its value is their total and it has no volume or unit of its own.
      *
-     * @return array{title: string, location: string, value: float, volume: numeric-string|int|float, unit_of_measure: string}
+     * @return array{title: string, location: string, value: float, volume: float|null, unit_of_measure: string|null}
      */
     public function cardData(): array
     {
-        /** @var array{title: string, location: string, volume: numeric-string|int|float, unit_of_measure: string} $card */
-        $card = $this->safe()->only(['title', 'location', 'volume', 'unit_of_measure']);
+        $title = (string) $this->validated('title');
+        $location = (string) $this->validated('location');
 
-        return [...$card, 'value' => $this->total()];
+        if ($this->hasItems()) {
+            return ['title' => $title, 'location' => $location, 'value' => $this->total(), 'volume' => null, 'unit_of_measure' => null];
+        }
+
+        return [
+            'title' => $title,
+            'location' => $location,
+            'value' => (float) $this->validated('value'),
+            'volume' => (float) $this->validated('volume'),
+            'unit_of_measure' => trim((string) $this->validated('unit_of_measure')),
+        ];
     }
 
     /**

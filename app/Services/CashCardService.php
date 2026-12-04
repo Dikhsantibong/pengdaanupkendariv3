@@ -20,7 +20,7 @@ class CashCardService
     /**
      * Raise a new cash card, as a draft or straight to the Manager UL.
      *
-     * @param  array{title: string, location: string, value: float, volume: numeric-string|int|float, unit_of_measure: string}  $data
+     * @param  array{title: string, location: string, value: float, volume: float|null, unit_of_measure: string|null}  $data
      * @param  list<array{kind: string, description: string, volume: float|null, unit: string|null, unit_price: float|null}>  $items
      */
     public function create(array $data, array $items, User $proposer, bool $submit): CashCard
@@ -53,7 +53,7 @@ class CashCardService
     /**
      * Change a draft or returned card, and submit it when asked.
      *
-     * @param  array{title: string, location: string, value: float, volume: numeric-string|int|float, unit_of_measure: string}  $data
+     * @param  array{title: string, location: string, value: float, volume: float|null, unit_of_measure: string|null}  $data
      * @param  list<array{kind: string, description: string, volume: float|null, unit: string|null, unit_price: float|null}>  $items
      */
     public function update(CashCard $card, array $data, array $items, User $proposer, bool $submit): CashCard

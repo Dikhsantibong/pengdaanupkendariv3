@@ -168,7 +168,7 @@ class CashCardTest extends TestCase
         $this->assertSame(CashCardState::Dikembalikan, $card->refresh()->state);
 
         $this->actingAs($this->proposer)
-            ->put(route('cash-cards.update', $card), $this->card(['volume' => 4], submit: true))
+            ->put(route('cash-cards.update', $card), $this->card(submit: true))
             ->assertSessionHasNoErrors();
         $card->refresh();
         $this->assertSame(CashCardState::MenungguManager, $card->state);
@@ -285,10 +285,7 @@ class CashCardTest extends TestCase
 
     public function test_the_rincian_pekerjaan_sets_the_value_and_is_kept_in_order(): void
     {
-        // Without a work item, or with an item missing its volume, unit or price.
-        $this->actingAs($this->proposer)
-            ->post(route('cash-cards.store'), $this->card(['item_rows' => []]))
-            ->assertSessionHasErrors('item_rows');
+        // An item missing its volume, unit or price.
         // Group headings are not used on a cash card.
         $this->actingAs($this->proposer)
             ->post(route('cash-cards.store'), $this->card(['item_rows' => [
@@ -304,12 +301,15 @@ class CashCardTest extends TestCase
             ->assertSessionHasErrors('item_rows');
         $this->assertSame(0, CashCard::query()->count());
 
-        // A value typed by hand is ignored: the total of the items wins.
+        // A value, volume and unit typed by hand are ignored: the total of the
+        // items wins, and the card keeps no volume or unit of its own.
         $this->actingAs($this->proposer)
-            ->post(route('cash-cards.store'), $this->card(['value' => 1]))
+            ->post(route('cash-cards.store'), $this->card(['value' => 1, 'volume' => 3, 'unit_of_measure' => 'Ls']))
             ->assertSessionHasNoErrors();
 
         $card = CashCard::query()->sole();
+        $this->assertNull($card->volume);
+        $this->assertNull($card->unit_of_measure);
         $this->assertSame(CashCardState::Draft, $card->state);
         $this->assertSame('12500000.00', $card->value);
         $this->assertSame(
@@ -339,6 +339,61 @@ class CashCardTest extends TestCase
 
         $this->actingAs($this->proposer)->delete(route('cash-cards.destroy', $card))->assertSessionHasNoErrors();
         $this->assertSame(0, CashCardItem::query()->count());
+    }
+
+    public function test_a_card_without_rincian_takes_its_own_value_volume_and_unit(): void
+    {
+        $plain = ['title' => 'Jasa kebersihan', 'location' => 'Central', 'submit' => false];
+
+        // Without a Rincian Pekerjaan, the value, volume and unit are required.
+        $this->actingAs($this->proposer)
+            ->post(route('cash-cards.store'), [...$plain, 'item_rows' => []])
+            ->assertSessionHasErrors(['value', 'volume', 'unit_of_measure']);
+        $this->actingAs($this->proposer)
+            ->post(route('cash-cards.store'), [...$plain, 'value' => 0, 'volume' => 1, 'unit_of_measure' => 'Ls'])
+            ->assertSessionHasErrors('value');
+        $this->assertSame(0, CashCard::query()->count());
+
+        $this->actingAs($this->proposer)
+            ->post(route('cash-cards.store'), [...$plain, 'value' => 3_000_000, 'volume' => 2, 'unit_of_measure' => 'Bulan', 'item_rows' => []])
+            ->assertSessionHasNoErrors();
+
+        $card = CashCard::query()->sole();
+        $this->assertSame('3000000.00', $card->value);
+        $this->assertSame('2.00', $card->volume);
+        $this->assertSame('Bulan', $card->unit_of_measure);
+        $this->assertCount(0, $card->items);
+
+        // Adding a Rincian later switches it over to the items' total.
+        $this->actingAs($this->proposer)
+            ->put(route('cash-cards.update', $card), [...$plain, 'item_rows' => [
+                ['kind' => 'item', 'description' => 'Petugas', 'volume' => 2, 'unit' => 'Orang', 'unit_price' => 750_000],
+            ]])
+            ->assertSessionHasNoErrors();
+
+        $card->refresh();
+        $this->assertSame('1500000.00', $card->value);
+        $this->assertNull($card->volume);
+
+        // And removing it asks for the card's own figures again.
+        $this->actingAs($this->proposer)
+            ->put(route('cash-cards.update', $card), [...$plain, 'item_rows' => []])
+            ->assertSessionHasErrors(['value', 'volume', 'unit_of_measure']);
+        $this->actingAs($this->proposer)
+            ->put(route('cash-cards.update', $card), [...$plain, 'value' => 900_000, 'volume' => 1, 'unit_of_measure' => 'Ls'])
+            ->assertSessionHasNoErrors();
+
+        $card->refresh();
+        $this->assertSame('900000.00', $card->value);
+        $this->assertSame('Ls', $card->unit_of_measure);
+        $this->assertSame(0, CashCardItem::query()->count());
+
+        $this->actingAs($this->proposer)
+            ->get(route('cash-cards.index', ['view' => 'all']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('cards.data.0.volume', 1)
+                ->where('cards.data.0.unit_of_measure', 'Ls')
+                ->where('cards.data.0.items', []));
     }
 
     public function test_the_seeder_creates_the_four_manager_ul_accounts(): void
@@ -388,8 +443,6 @@ class CashCardTest extends TestCase
                 ['kind' => 'item', 'description' => 'Filter oli', 'volume' => 5, 'unit' => 'Pcs', 'unit_price' => 2_000_000],
                 ['kind' => 'item', 'description' => 'Jasa penggantian', 'volume' => 1, 'unit' => 'Ls', 'unit_price' => 2_500_000],
             ],
-            'volume' => 5,
-            'unit_of_measure' => 'Unit',
             'submit' => $submit,
             ...$overrides,
         ];

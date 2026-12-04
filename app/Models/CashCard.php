@@ -25,8 +25,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property UlGroup $ul_group
  * @property string $location
  * @property string $value
- * @property string $volume
- * @property string $unit_of_measure
+ * @property string|null $volume Null when the card has a Rincian Pekerjaan.
+ * @property string|null $unit_of_measure Null when the card has a Rincian Pekerjaan.
  * @property CashCardState $state
  * @property int $proposed_by
  * @property int|null $manager_id

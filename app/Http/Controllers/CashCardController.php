@@ -300,7 +300,7 @@ class CashCardController extends Controller
             'ul_group_label' => $card->ul_group->label(),
             'location' => $card->location,
             'value' => (float) $card->value,
-            'volume' => (float) $card->volume,
+            'volume' => $card->volume === null ? null : (float) $card->volume,
             'unit_of_measure' => $card->unit_of_measure,
             'items' => $card->items->map(fn (CashCardItem $item): array => [
                 'id' => $item->id,

@@ -1542,12 +1542,14 @@ Setiap peran punya dashboard sendiri yang hanya menampilkan data yang berkaitan 
 
 Menu **Cash Card** (`/cash-card`, halaman `cash-cards/index`) untuk pengajuan cash card dari Unit Layanan.
 
-- **Isian pengusul:** Judul Pekerjaan, Unit / Central, **Rincian Pekerjaan**, Volume, dan Satuan.
+- **Isian pengusul:** Judul Pekerjaan, Unit / Central, lalu salah satu dari dua cara:
+  - **Tanpa rincian** (bawaan): Nilai, Volume, dan Satuan diisi langsung.
+  - **Dengan Rincian Pekerjaan** (opsional, hanya untuk pekerjaan yang memiliki rincian): tabel baru muncul setelah tombol **Tambah Rincian Pekerjaan** ditekan. Selama rincian berisi item, isian Nilai/Volume/Satuan disembunyikan, dan tombol **Tanpa rincian** menghapus tabel serta mengembalikan isian tersebut.
 - **Rincian Pekerjaan:** tabel bergaya Rincian Item di editor dokumen (contohnya BA Negosiasi), dengan komponen yang sama `ItemListCard`.
   - Kolom: No, Uraian Pekerjaan, Volume, Satuan, Harga Satuan, Jumlah.
   - Hanya ada tombol **Tambah Item**, tanpa kelompok. Baris bisa disisipkan, dinaikkan/diturunkan, dan dihapus, serta ditempel langsung dari Excel.
-  - Minimal 1 item pekerjaan. Setiap item wajib punya volume, satuan, dan harga satuan.
-  - **Nilai cash card = total Jumlah** (volume × harga satuan), dihitung otomatis dan tidak diketik manual.
+  - Setiap item wajib punya volume, satuan, dan harga satuan.
+  - Jika ada rincian: **Nilai cash card = total Jumlah** (volume × harga satuan), dihitung otomatis. `volume` dan `unit_of_measure` cash card dikosongkan (null). Jika tanpa rincian: Nilai, Volume, dan Satuan wajib diisi.
   - Rincian tersimpan di tabel `cash_card_items` (`kind` selalu `item`, `description`, `volume`, `unit`, `unit_price`, `sort_order`) dan diganti utuh setiap kali cash card disimpan. Rincian ikut tampil (hanya baca) di detail cash card.
 - **Pilihan Unit / Central per UL** (`App\Enums\UlGroup`). Selalu ada pilihan *Central*, ditambah unit UL tersebut:
   - ULPLTD Wua Wua: PLTD Wua Wua, PLTD Langara
@@ -3546,8 +3548,10 @@ DO dan amandemen kini berjalan dengan alur yang **sama**:
 
 ### Rincian Pekerjaan pada Cash Card (4 Desember 2026)
 
-- Form cash card kini berisi **Rincian Pekerjaan**: poin-poin pekerjaan dengan volume, satuan, dan harga satuan masing-masing, tampil seperti tabel Rincian Item di editor dokumen (tempel dari Excel, total otomatis), tanpa kelompok, hanya tombol Tambah Item.
-- Nilai cash card dihitung dari total rincian. Isian Nilai manual dihapus. Detail cash card menampilkan tabel rinciannya.
+- Form cash card kini punya **Rincian Pekerjaan opsional**: poin-poin pekerjaan dengan volume, satuan, dan harga satuan masing-masing, tampil seperti tabel Rincian Item di editor dokumen (tempel dari Excel, total otomatis), tanpa kelompok, hanya tombol Tambah Item.
+- Tabel rincian baru tampil setelah tombol **Tambah Rincian Pekerjaan** ditekan (atau otomatis untuk cash card yang sudah punya rincian).
+- Dengan rincian, Nilai = total rincian, dan Volume/Satuan cash card tidak diisi. Tanpa rincian, Nilai, Volume, dan Satuan tetap diisi seperti sebelumnya.
+- Detail cash card menampilkan tabel rincian, dan kolom daftar menjadi *Volume / Rincian*.
 - `ItemListCard` mendapat prop `descriptionLabel` (bawaan "Uraian Barang/Jasa") dan `allowGroups` (bawaan `true`; cash card memakai `false`), sehingga editor dokumen tidak berubah. Server menolak baris kelompok pada cash card.
-- **Migrasi:** `2026_12_04_023940_create_cash_card_items_table`.
-- **Test:** `CashCardTest::test_the_rincian_pekerjaan_sets_the_value_and_is_kept_in_order` (baru); test alur ikut memakai rincian.
+- **Migrasi:** `2026_12_04_023940_create_cash_card_items_table` dan `2026_12_04_025312_make_the_cash_card_volume_and_unit_optional` (kolom `volume` / `unit_of_measure` boleh kosong).
+- **Test:** `CashCardTest::test_the_rincian_pekerjaan_sets_the_value_and_is_kept_in_order` dan `test_a_card_without_rincian_takes_its_own_value_volume_and_unit` (baru); test alur ikut memakai rincian.

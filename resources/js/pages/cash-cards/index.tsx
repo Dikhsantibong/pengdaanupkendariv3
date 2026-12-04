@@ -4,6 +4,7 @@ import {
     CheckCircle2,
     CreditCard,
     Eye,
+    ListPlus,
     Pencil,
     Plus,
     RotateCcw,
@@ -16,6 +17,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { confirmAction } from '@/components/confirm-dialog';
+import { CurrencyInput } from '@/components/currency-input';
 import { DataPagination } from '@/components/data-pagination';
 import { EmptyState } from '@/components/empty-state';
 import InputError from '@/components/input-error';
@@ -67,8 +69,9 @@ type CashCard = {
     ul_group_label: string;
     location: string;
     value: number;
-    volume: number;
-    unit_of_measure: string;
+    /** Null when the card has a Rincian Pekerjaan. */
+    volume: number | null;
+    unit_of_measure: string | null;
     items: CashCardItem[];
     state: string;
     state_label: string;
@@ -372,7 +375,7 @@ export default function CashCardIndex(props: PageProps) {
                                             Nilai
                                         </th>
                                         <th className="px-4 py-2.5 text-right font-medium">
-                                            Volume
+                                            Volume / Rincian
                                         </th>
                                         <th className="px-4 py-2.5 font-medium">
                                             Status
@@ -407,8 +410,9 @@ export default function CashCardIndex(props: PageProps) {
                                                 {formatCurrency(card.value)}
                                             </td>
                                             <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
-                                                {formatNumber(card.volume)}{' '}
-                                                {card.unit_of_measure}
+                                                {card.items.length > 0
+                                                    ? `${card.items.length} item`
+                                                    : `${formatNumber(card.volume ?? 0)} ${card.unit_of_measure ?? ''}`}
                                             </td>
                                             <td className="px-4 py-3">
                                                 <StateBadge card={card} />
@@ -580,6 +584,8 @@ function SettingsPanel({ settings }: { settings: Settings }) {
 type CardFormValues = {
     title: string;
     location: string;
+    /** Typed only for a card without a Rincian Pekerjaan. */
+    value: number;
     volume: string;
     unit_of_measure: string;
     item_rows: ItemRowPayload[];
@@ -588,6 +594,25 @@ type CardFormValues = {
 
 /** The grid takes its rows as a draft; it keeps no saved items of its own. */
 const NO_SAVED_ITEMS: ProcurementItem[] = [];
+
+/** A Rincian opened by hand: one empty row, ready to type in. */
+const BLANK_ROWS: ItemRowPayload[] = [
+    {
+        id: null,
+        kind: 'item',
+        description: '',
+        part_number: null,
+        volume: 1,
+        unit: null,
+        price_before: null,
+        unit_price: null,
+        previous_po_number: null,
+        previous_po_date: null,
+        previous_supplier: null,
+        previous_price: null,
+        quotes: {},
+    },
+];
 
 /** A card's Rincian Pekerjaan as the item grid takes it. */
 function rowsOf(items: CashCardItem[]): ItemRowPayload[] {
@@ -634,6 +659,7 @@ function CardFormDialog({
     const form = useForm<CardFormValues>({
         title: '',
         location: '',
+        value: 0,
         volume: '',
         unit_of_measure: '',
         item_rows: [],
@@ -641,6 +667,34 @@ function CardFormDialog({
     });
     // The grid is drawn afresh, from the card's rows, each time it opens.
     const initialRows = useMemo(() => rowsOf(card?.items ?? []), [card]);
+    // With a Rincian Pekerjaan the value is its total, and the card has no
+    // volume or unit of its own.
+    const hasItems = form.data.item_rows.length > 0;
+
+    // The Rincian is shown only when needed: open for a card that has one,
+    // otherwise behind the Tambah Rincian Pekerjaan button.
+    const formKey = `${open}-${card?.id ?? 'new'}`;
+    const cardHasItems = (card?.items.length ?? 0) > 0;
+    const [rincianFor, setRincianFor] = useState(formKey);
+    const [showItems, setShowItems] = useState(cardHasItems);
+    // Opened by hand, the grid starts with one empty row instead of the
+    // card's saved rows.
+    const [startBlank, setStartBlank] = useState(false);
+
+    if (rincianFor !== formKey) {
+        setRincianFor(formKey);
+        setShowItems(cardHasItems);
+        setStartBlank(false);
+    }
+
+    const openItems = () => {
+        setStartBlank(true);
+        setShowItems(true);
+    };
+    const dropItems = () => {
+        setShowItems(false);
+        form.setData('item_rows', []);
+    };
 
     useEffect(() => {
         if (!open) {
@@ -651,7 +705,8 @@ function CardFormDialog({
         form.setData({
             title: card?.title ?? '',
             location: card?.location ?? '',
-            volume: card ? String(card.volume) : '',
+            value: card?.value ?? 0,
+            volume: card?.volume == null ? '' : String(card.volume),
             unit_of_measure: card?.unit_of_measure ?? '',
             item_rows: rowsOf(card?.items ?? []),
             submit: false,
@@ -718,73 +773,115 @@ function CardFormDialog({
                         </Select>
                         <InputError message={form.errors.location} />
                     </div>
-                    <div className="grid gap-1.5">
-                        <div className="flex flex-wrap items-end justify-between gap-2">
-                            <div>
-                                <Label>Rincian Pekerjaan</Label>
-                                <p className="text-xs text-muted-foreground">
-                                    Poin-poin pekerjaan, masing-masing dengan
-                                    volume dan harga satuannya.
-                                </p>
+                    {!hasItems && (
+                        <div className="grid gap-4 sm:grid-cols-3">
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="cc-value">Nilai</Label>
+                                <CurrencyInput
+                                    id="cc-value"
+                                    value={form.data.value}
+                                    onValueChange={(value) =>
+                                        form.setData('value', value)
+                                    }
+                                />
+                                <InputError message={form.errors.value} />
                             </div>
-                            <div className="text-right">
-                                <p className="text-xs text-muted-foreground">
-                                    Nilai Cash Card
-                                </p>
-                                <p className="tabular text-base font-semibold">
-                                    {formatCurrency(
-                                        totalOf(form.data.item_rows),
-                                    )}
-                                </p>
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="cc-volume">Volume</Label>
+                                <Input
+                                    id="cc-volume"
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    className="tabular-nums"
+                                    value={form.data.volume}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'volume',
+                                            event.target.value,
+                                        )
+                                    }
+                                />
+                                <InputError message={form.errors.volume} />
+                            </div>
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="cc-unit">Satuan</Label>
+                                <Input
+                                    id="cc-unit"
+                                    placeholder="Contoh: Ls, Unit, Liter"
+                                    value={form.data.unit_of_measure}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'unit_of_measure',
+                                            event.target.value,
+                                        )
+                                    }
+                                />
+                                <InputError
+                                    message={form.errors.unit_of_measure}
+                                />
                             </div>
                         </div>
-                        <ItemListCard
-                            key={`${open}-${card?.id ?? 'new'}`}
-                            items={NO_SAVED_ITEMS}
-                            draft={initialRows}
-                            layout="spk"
-                            editable
-                            descriptionLabel="Uraian Pekerjaan"
-                            allowGroups={false}
-                            errors={form.errors as Record<string, string>}
-                            onRowsChange={(rows) =>
-                                form.setData('item_rows', rows)
-                            }
-                        />
-                        <InputError message={form.errors.item_rows} />
-                    </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    )}
+                    {!showItems ? (
+                        <button
+                            type="button"
+                            onClick={openItems}
+                            className="flex items-center justify-center gap-2 rounded-md border border-dashed border-border px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:border-primary/50 hover:bg-primary/5"
+                        >
+                            <ListPlus className="size-4" />
+                            Tambah Rincian Pekerjaan
+                            <span className="font-normal text-muted-foreground">
+                                (jika pekerjaan memiliki rincian)
+                            </span>
+                        </button>
+                    ) : (
                         <div className="grid gap-1.5">
-                            <Label htmlFor="cc-volume">Volume</Label>
-                            <Input
-                                id="cc-volume"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                className="tabular-nums"
-                                value={form.data.volume}
-                                onChange={(event) =>
-                                    form.setData('volume', event.target.value)
+                            <div className="flex flex-wrap items-end justify-between gap-2">
+                                <div>
+                                    <Label>Rincian Pekerjaan</Label>
+                                    <p className="text-xs text-muted-foreground">
+                                        {hasItems
+                                            ? 'Nilai cash card dihitung dari total rincian; volume dan satuan diambil dari tiap item.'
+                                            : 'Isi uraian pekerjaan pada tabel. Selama rincian kosong, Nilai, Volume, dan Satuan di atas yang dipakai.'}
+                                    </p>
+                                </div>
+                                {hasItems && (
+                                    <div className="text-right">
+                                        <p className="text-xs text-muted-foreground">
+                                            Nilai Cash Card
+                                        </p>
+                                        <p className="tabular text-base font-semibold">
+                                            {formatCurrency(
+                                                totalOf(form.data.item_rows),
+                                            )}
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
+                            <ItemListCard
+                                key={`${formKey}-${startBlank}`}
+                                items={NO_SAVED_ITEMS}
+                                draft={startBlank ? BLANK_ROWS : initialRows}
+                                layout="spk"
+                                editable
+                                descriptionLabel="Uraian Pekerjaan"
+                                allowGroups={false}
+                                errors={form.errors as Record<string, string>}
+                                onRowsChange={(rows) =>
+                                    form.setData('item_rows', rows)
                                 }
                             />
-                            <InputError message={form.errors.volume} />
+                            <InputError message={form.errors.item_rows} />
+                            <button
+                                type="button"
+                                onClick={dropItems}
+                                className="justify-self-start text-xs font-medium text-muted-foreground underline-offset-2 hover:text-destructive hover:underline"
+                            >
+                                Tanpa rincian (hapus tabel rincian)
+                            </button>
                         </div>
-                        <div className="grid gap-1.5">
-                            <Label htmlFor="cc-unit">Satuan</Label>
-                            <Input
-                                id="cc-unit"
-                                placeholder="Contoh: Ls, Unit, Liter"
-                                value={form.data.unit_of_measure}
-                                onChange={(event) =>
-                                    form.setData(
-                                        'unit_of_measure',
-                                        event.target.value,
-                                    )
-                                }
-                            />
-                            <InputError message={form.errors.unit_of_measure} />
-                        </div>
-                    </div>
+                    )}
                 </div>
 
                 <DialogFooter className="gap-2">
@@ -901,8 +998,9 @@ function DetailDialog({
                                 {formatCurrency(card.value)}
                             </Field>
                             <Field label="Volume">
-                                {formatNumber(card.volume)}{' '}
-                                {card.unit_of_measure}
+                                {card.items.length > 0
+                                    ? `${card.items.length} item rincian`
+                                    : `${formatNumber(card.volume ?? 0)} ${card.unit_of_measure ?? ''}`}
                             </Field>
                             <Field label="Manager UL">
                                 {card.manager ?? '—'}
