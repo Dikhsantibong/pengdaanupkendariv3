@@ -14,7 +14,6 @@ import {
     Send,
     Settings2,
     Trash2,
-    Undo2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -104,6 +103,7 @@ type CashCard = {
     returned_at: string | null;
     returned_from: string | null;
     return_note: string | null;
+    returned_to: 'pengusul' | 'keuangan' | null;
     created_at: string | null;
     can: {
         update: boolean;
@@ -111,7 +111,7 @@ type CashCard = {
         decide: boolean;
         finance: boolean;
         process: boolean;
-        returnToProposer: boolean;
+        returnToFinance: boolean;
     };
 };
 
@@ -879,9 +879,9 @@ function CardFormDialog({
                     </DialogDescription>
                 </DialogHeader>
 
-                {card?.state === 'dikembalikan' && card.return_note && (
-                    <ReturnNotice card={card} />
-                )}
+                {card?.state === 'dikembalikan' &&
+                    card.returned_to === 'pengusul' &&
+                    card.return_note && <ReturnNotice card={card} />}
 
                 <div className="grid gap-4">
                     <div className="grid gap-1.5">
@@ -1166,7 +1166,7 @@ function DetailDialog({
         ? card.can.decide ||
           card.can.finance ||
           card.can.process ||
-          card.can.returnToProposer
+          card.can.returnToFinance
         : false;
 
     return (
@@ -1222,6 +1222,7 @@ function DetailDialog({
                         >
                             <div className="flex min-w-0 flex-col gap-3">
                                 {card.state === 'dikembalikan' &&
+                                    card.returned_to === 'pengusul' &&
                                     card.return_note && (
                                         <ReturnNotice card={card} />
                                     )}
@@ -1309,21 +1310,13 @@ function DetailDialog({
                                             onDone={onClose}
                                         />
                                     )}
-                                    {card.can.process && (
+                                    {(card.can.process ||
+                                        card.can.returnToFinance) && (
                                         <LeadDecision
                                             card={card}
                                             onDone={onClose}
                                         />
                                     )}
-                                    {/* The Manager UL's own panel already
-                                        returns it while it waits on them. */}
-                                    {card.can.returnToProposer &&
-                                        !card.can.decide && (
-                                            <ReturnToProposer
-                                                card={card}
-                                                onDone={onClose}
-                                            />
-                                        )}
                                     <History card={card} />
                                 </div>
                             )}
@@ -1448,18 +1441,20 @@ function History({ card }: { card: CashCard }) {
         },
         card.returned_at && {
             at: card.returned_at,
-            text: `Dikembalikan ke pengusul untuk diperbaiki oleh ${card.returned_by ?? '—'}${card.returned_from ? ` (${card.returned_from})` : ''}: ${card.return_note ?? ''}`,
+            text: `Dikembalikan ke ${card.returned_to === 'keuangan' ? 'staf Keuangan' : 'pengusul'} untuk diperbaiki oleh ${card.returned_by ?? '—'}${card.returned_from ? ` (${card.returned_from})` : ''}: ${card.return_note ?? ''}`,
             warn: true,
         },
         card.finance_submitted_at && {
             at: card.finance_submitted_at,
             text: `PRK & COA diisi ${card.finance_submitted_by ?? 'Keuangan'}, diajukan ke TL Keuangan`,
         },
-        card.finance_return_note && {
-            at: null,
-            text: `Dikembalikan TL Keuangan: ${card.finance_return_note}`,
-            warn: true,
-        },
+        // Older hand-backs to the staff, kept before the date was.
+        card.finance_return_note &&
+            card.returned_to !== 'keuangan' && {
+                at: null,
+                text: `Dikembalikan TL Keuangan: ${card.finance_return_note}`,
+                warn: true,
+            },
         card.processed_at && {
             at: card.processed_at,
             text: `Selesai diproses ${card.processed_by ?? 'TL Keuangan'}`,
@@ -1524,78 +1519,6 @@ function ReturnNotice({ card }: { card: CashCard }) {
                     ? ` · ${formatDateTime(card.returned_at)}`
                     : ''}
             </p>
-        </div>
-    );
-}
-
-/**
- * Hand the card back to its pengusul to be fixed, even after it was
- * approved: from Staf Keuangan, TL Keuangan or the Manager UL.
- */
-function ReturnToProposer({
-    card,
-    onDone,
-}: {
-    card: CashCard;
-    onDone: () => void;
-}) {
-    const [open, setOpen] = useState(false);
-    const form = useForm({ note: '' });
-
-    if (!open) {
-        return (
-            <Button
-                variant="outline"
-                className="border-destructive/40 text-destructive hover:bg-destructive/5 hover:text-destructive"
-                onClick={() => setOpen(true)}
-            >
-                <Undo2 className="size-4" />
-                Kembalikan ke Pengusul untuk Diperbaiki
-            </Button>
-        );
-    }
-
-    return (
-        <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
-            <Label htmlFor="return-note" className="text-sm font-semibold">
-                Kembalikan ke Pengusul untuk Diperbaiki
-            </Label>
-            <p className="text-xs text-muted-foreground">
-                Pengusul memperbaiki lalu mengajukan ulang; cash card kembali
-                melewati Manager UL, Staf Keuangan, dan TL Keuangan.
-            </p>
-            <Textarea
-                id="return-note"
-                rows={2}
-                placeholder="Apa yang perlu diperbaiki (wajib)"
-                value={form.data.note}
-                onChange={(event) => form.setData('note', event.target.value)}
-            />
-            <InputError message={form.errors.note} />
-            <div className="flex flex-wrap gap-2">
-                <Button
-                    size="sm"
-                    variant="destructive"
-                    disabled={form.processing || form.data.note.trim() === ''}
-                    onClick={() =>
-                        form.post(cashCards.return(card.id).url, {
-                            preserveScroll: true,
-                            onSuccess: onDone,
-                        })
-                    }
-                >
-                    <Undo2 className="size-3.5" />
-                    Kembalikan
-                </Button>
-                <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={form.processing}
-                    onClick={() => setOpen(false)}
-                >
-                    Batal
-                </Button>
-            </div>
         </div>
     );
 }
@@ -1788,7 +1711,10 @@ function FinanceForm({
     );
 }
 
-/** TL Keuangan processes it, or hands it back to the staff. */
+/**
+ * TL Keuangan processes it, or hands it back to the Staf Keuangan to be
+ * fixed: while it waits on them, and even once processed.
+ */
 function LeadDecision({
     card,
     onDone,
@@ -1797,33 +1723,49 @@ function LeadDecision({
     onDone: () => void;
 }) {
     const form = useForm({ note: '' });
+    const processed = card.state === 'selesai';
 
     return (
         <div className="space-y-2 rounded-md border border-primary/30 bg-primary/5 p-3">
-            <p className="text-sm font-semibold">Proses TL Keuangan</p>
+            <p className="text-sm font-semibold">
+                {processed ? 'Koreksi TL Keuangan' : 'Proses TL Keuangan'}
+            </p>
+            {processed && (
+                <p className="text-xs text-muted-foreground">
+                    Sudah selesai diproses. Bila ada yang perlu diperbaiki,
+                    kembalikan ke staf Keuangan; staf memperbaiki lalu
+                    mengajukan ulang ke TL Keuangan.
+                </p>
+            )}
             <Textarea
                 rows={2}
-                placeholder="Catatan (wajib bila dikembalikan)"
+                placeholder={
+                    processed
+                        ? 'Apa yang perlu diperbaiki staf (wajib)'
+                        : 'Catatan (wajib bila dikembalikan)'
+                }
                 aria-label="Catatan TL Keuangan"
                 value={form.data.note}
                 onChange={(event) => form.setData('note', event.target.value)}
             />
             <InputError message={form.errors.note} />
             <div className="flex flex-wrap gap-2">
-                <Button
-                    size="sm"
-                    disabled={form.processing}
-                    onClick={() =>
-                        router.post(
-                            cashCards.process(card.id).url,
-                            {},
-                            { preserveScroll: true, onSuccess: onDone },
-                        )
-                    }
-                >
-                    <CheckCircle2 className="size-3.5" />
-                    Proses Selesai
-                </Button>
+                {card.can.process && (
+                    <Button
+                        size="sm"
+                        disabled={form.processing}
+                        onClick={() =>
+                            router.post(
+                                cashCards.process(card.id).url,
+                                {},
+                                { preserveScroll: true, onSuccess: onDone },
+                            )
+                        }
+                    >
+                        <CheckCircle2 className="size-3.5" />
+                        Proses Selesai
+                    </Button>
+                )}
                 <Button
                     size="sm"
                     variant="outline"

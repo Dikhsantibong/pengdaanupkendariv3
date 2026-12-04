@@ -181,6 +181,19 @@ class CashCard extends Model
     }
 
     /**
+     * Who the last hand-back went to: "pengusul" from the Manager UL,
+     * "keuangan" from TL Keuangan; null when it never came back.
+     */
+    public function returnedTo(): ?string
+    {
+        return match ($this->returned_from) {
+            null => null,
+            CashCardState::MenungguManager->value => 'pengusul',
+            default => 'keuangan',
+        };
+    }
+
+    /**
      * The TL Keuangan who processes it: the team leader of its PIC
      * Keuangan, or the PIC itself when it leads no one above it.
      */

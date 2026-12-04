@@ -549,7 +549,7 @@ class CashCardTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->where('periodYears', [$year - 1, $year, $year + 1]));
     }
 
-    public function test_keuangan_and_tl_keuangan_return_an_approved_card_to_its_pengusul_to_be_fixed(): void
+    public function test_only_tl_keuangan_returns_an_approved_card_to_the_staff_to_be_fixed_even_once_processed(): void
     {
         CashCardSettings::update([UlGroup::Kolaka->value => $this->financeStaff->id], $this->admin);
         $plan = BudgetPlan::factory()->create(['prk_induk' => '2026.KD.1.01.001']);
@@ -559,82 +559,66 @@ class CashCardTest extends TestCase
         $card = CashCard::query()->sole();
         $this->actingAs($this->manager)->post(route('cash-cards.approve', $card))->assertSessionHasNoErrors();
 
-        // At Staf Keuangan: the PIC (and still the Manager UL) may hand it back; TL Keuangan not yet.
+        // Once approved, nobody hands it back to the pengusul any more.
         $card->refresh();
-        $this->assertTrue($this->financeStaff->can('returnToProposer', $card));
-        $this->assertTrue($this->manager->can('returnToProposer', $card));
-        $this->assertFalse($this->financeLead->can('returnToProposer', $card));
-        $this->assertFalse($this->proposer->can('returnToProposer', $card));
-        $this->actingAs($this->financeLead)
+        foreach ([$this->manager, $this->financeStaff, $this->financeLead] as $user) {
+            $this->assertFalse($user->can('returnToProposer', $card));
+        }
+        $this->actingAs($this->financeStaff)
             ->post(route('cash-cards.return', $card), ['note' => 'x'])
             ->assertForbidden();
 
         $this->actingAs($this->financeStaff)
-            ->post(route('cash-cards.return', $card), ['note' => ''])
-            ->assertSessionHasErrors('note');
+            ->put(route('cash-cards.finance', $card), ['prk_number' => $plan->prk_induk, 'coa_code' => $coa->coa_code, 'submit' => true])
+            ->assertSessionHasNoErrors();
+        $this->actingAs($this->financeLead)->post(route('cash-cards.process', $card))->assertSessionHasNoErrors();
+
+        // Processed: only TL Keuangan (or the administrator) may still hand it back, to the staff.
+        $card->refresh();
+        $this->assertSame(CashCardState::Selesai, $card->state);
+        $this->assertTrue($this->financeLead->can('returnToFinance', $card));
+        $this->assertTrue($this->admin->can('returnToFinance', $card));
+        $this->assertFalse($this->financeStaff->can('returnToFinance', $card));
+        $this->assertFalse($this->manager->can('returnToFinance', $card));
         $this->actingAs($this->financeStaff)
-            ->post(route('cash-cards.return', $card), ['note' => 'Unit salah, mohon diperbaiki'])
+            ->post(route('cash-cards.return-finance', $card), ['note' => 'x'])
+            ->assertForbidden();
+        $this->actingAs($this->financeLead)
+            ->post(route('cash-cards.return-finance', $card), ['note' => ''])
+            ->assertSessionHasErrors('note');
+
+        $this->actingAs($this->financeLead)
+            ->post(route('cash-cards.return-finance', $card), ['note' => 'COA keliru, mohon diperbaiki'])
             ->assertSessionHasNoErrors();
 
         $card->refresh();
-        $this->assertSame(CashCardState::Dikembalikan, $card->state);
-        $this->assertSame([$this->financeStaff->id, CashCardState::DiKeuangan->value, 'Unit salah, mohon diperbaiki'], [$card->returned_by, $card->returned_from, $card->return_note]);
-        $this->assertTrue($this->proposer->can('update', $card));
-        $this->actingAs($this->proposer)
+        $this->assertSame(CashCardState::DiKeuangan, $card->state);
+        $this->assertNull($card->processed_at);
+        $this->assertSame(
+            [$this->financeLead->id, CashCardState::Selesai->value, 'COA keliru, mohon diperbaiki', 'keuangan'],
+            [$card->returned_by, $card->returned_from, $card->return_note, $card->returnedTo()],
+        );
+        $this->assertFalse($this->proposer->can('update', $card));
+        $this->assertTrue($this->financeStaff->can('fillFinance', $card));
+        $this->actingAs($this->financeStaff)
             ->get(route('cash-cards.index'))
             ->assertInertia(fn (Assert $page) => $page
-                ->where('cards.data.0.returned_from', 'Staf Keuangan')
-                ->where('cards.data.0.return_note', 'Unit salah, mohon diperbaiki')
-                ->where('cards.data.0.can.update', true));
+                ->where('cards.data.0.returned_to', 'keuangan')
+                ->where('cards.data.0.returned_from', 'TL Keuangan (setelah selesai diproses)')
+                ->where('cards.data.0.finance_return_note', 'COA keliru, mohon diperbaiki')
+                ->where('cards.data.0.can.finance', true));
 
-        // Fixed and raised again, it starts the whole road anew from the Manager UL.
-        $this->actingAs($this->proposer)
-            ->put(route('cash-cards.update', $card), $this->card(['location' => 'PLTD Lanipa Nipa'], submit: true))
-            ->assertSessionHasNoErrors();
-        $card->refresh();
-        $this->assertSame(CashCardState::MenungguManager, $card->state);
-        $this->assertNull($card->manager_decided_at);
-
-        $this->actingAs($this->manager)->post(route('cash-cards.approve', $card))->assertSessionHasNoErrors();
+        // The staff fixes it and submits it to TL Keuangan again, who processes it once more.
         $this->actingAs($this->financeStaff)
             ->put(route('cash-cards.finance', $card), ['prk_number' => $plan->prk_induk, 'coa_code' => $coa->coa_code, 'submit' => true])
             ->assertSessionHasNoErrors();
-
-        // At TL Keuangan: TL Keuangan, the PIC and the Manager UL may still hand it back.
-        $card->refresh();
-        $this->assertSame(CashCardState::MenungguTlKeuangan, $card->state);
-        $this->assertTrue($this->financeLead->can('returnToProposer', $card));
-        $this->assertTrue($this->financeStaff->can('returnToProposer', $card));
-        $this->assertTrue($this->manager->can('returnToProposer', $card));
-
-        // Even processed, TL Keuangan (and the administrator) may return it; the others no longer.
+        $this->assertSame(CashCardState::MenungguTlKeuangan, $card->refresh()->state);
+        $this->assertTrue($this->financeLead->can('returnToFinance', $card));
         $this->actingAs($this->financeLead)->post(route('cash-cards.process', $card))->assertSessionHasNoErrors();
-        $card->refresh();
-        $this->assertSame(CashCardState::Selesai, $card->state);
-        $this->assertFalse($this->financeStaff->can('returnToProposer', $card));
-        $this->assertFalse($this->manager->can('returnToProposer', $card));
-        $this->assertTrue($this->admin->can('returnToProposer', $card));
-
-        $this->actingAs($this->financeLead)
-            ->post(route('cash-cards.return', $card), ['note' => 'Nilai keliru'])
-            ->assertSessionHasNoErrors();
-
-        $card->refresh();
-        $this->assertSame(CashCardState::Dikembalikan, $card->state);
-        $this->assertSame([$this->financeLead->id, CashCardState::Selesai->value], [$card->returned_by, $card->returned_from]);
-
-        // Raised again, the earlier processing is cleared; the PRK and COA stay for Keuangan to check.
-        $this->actingAs($this->proposer)
-            ->put(route('cash-cards.update', $card), $this->card(submit: true))
-            ->assertSessionHasNoErrors();
-        $card->refresh();
-        $this->assertSame(CashCardState::MenungguManager, $card->state);
-        $this->assertNull($card->processed_at);
-        $this->assertNull($card->finance_submitted_at);
-        $this->assertSame($plan->prk_induk, $card->prk_number);
+        $this->assertSame(CashCardState::Selesai, $card->refresh()->state);
 
         // The hand-back is in the Excel too.
-        $this->assertStringContainsString('Nilai keliru', (string) $this->exported($this->admin, ['view' => 'all'])[0][1][23]);
+        $this->assertStringContainsString('Ke Staf Keuangan', (string) $this->exported($this->admin, ['view' => 'all'])[0][1][23]);
     }
 
     public function test_the_seeder_creates_the_four_manager_ul_accounts(): void

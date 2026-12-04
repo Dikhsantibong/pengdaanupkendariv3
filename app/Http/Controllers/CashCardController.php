@@ -240,16 +240,20 @@ class CashCardController extends Controller
     }
 
     /**
-     * TL Keuangan hands it back to the PIC Keuangan.
+     * TL Keuangan hands it back to the Staf Keuangan to be fixed, even once
+     * processed.
      */
     public function returnToFinance(Request $request, CashCard $cashCard): RedirectResponse
     {
-        $this->authorize('process', $cashCard);
+        $this->authorize('returnToFinance', $cashCard);
 
         $validated = $request->validate(['note' => ['required', 'string', 'max:2000']], [], ['note' => 'catatan']);
-        $this->cards->returnToFinance($cashCard, $validated['note']);
 
-        return $this->done('Cash card dikembalikan ke staf Keuangan.');
+        /** @var User $user */
+        $user = $request->user();
+        $this->cards->returnToFinance($cashCard, $user, $validated['note']);
+
+        return $this->done('Cash card dikembalikan ke staf Keuangan untuk diperbaiki.');
     }
 
     /**
@@ -402,6 +406,9 @@ class CashCardController extends Controller
             'returned_by' => $card->returner?->name,
             'returned_at' => $card->returned_at?->toIso8601String(),
             'returned_from' => $card->returned_from === null ? null : CashCardState::tryFrom($card->returned_from)?->returnedFromLabel(),
+            // Back to the pengusul (from the Manager UL) or to the Staf
+            // Keuangan (from TL Keuangan).
+            'returned_to' => $card->returnedTo(),
             'return_note' => $card->return_note,
             'created_at' => $card->created_at?->toIso8601String(),
             'can' => [
@@ -410,7 +417,7 @@ class CashCardController extends Controller
                 'decide' => $user->can('decide', $card),
                 'finance' => $user->can('fillFinance', $card),
                 'process' => $user->can('process', $card),
-                'returnToProposer' => $user->can('returnToProposer', $card),
+                'returnToFinance' => $user->can('returnToFinance', $card),
             ],
         ];
     }

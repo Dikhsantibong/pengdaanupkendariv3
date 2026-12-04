@@ -57,7 +57,7 @@ class CashCardExport
         ['TANGGAL KE TL KEUANGAN', 17],
         ['TL KEUANGAN', 22],
         ['TANGGAL SELESAI', 17],
-        ['DIKEMBALIKAN KE PENGUSUL', 36],
+        ['PENGEMBALIAN TERAKHIR', 40],
     ];
 
     /**
@@ -293,8 +293,8 @@ class CashCardExport
     }
 
     /**
-     * The last hand-back to the pengusul: by whom, from which step, when
-     * and why.
+     * The last hand-back, to the pengusul or to the Staf Keuangan: by whom,
+     * from which step, when and why.
      */
     private function returned(CashCard $card): ?string
     {
@@ -305,7 +305,8 @@ class CashCardExport
         $from = $card->returned_from === null ? null : CashCardState::tryFrom($card->returned_from)?->returnedFromLabel();
 
         return trim(sprintf(
-            '%s (%s, %s): %s',
+            'Ke %s oleh %s (%s, %s): %s',
+            $card->returnedTo() === 'pengusul' ? 'Pengusul' : 'Staf Keuangan',
             $card->returner->name ?? '-',
             $from ?? '-',
             $this->date($card->returned_at),

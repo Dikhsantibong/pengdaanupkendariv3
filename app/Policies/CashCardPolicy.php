@@ -72,31 +72,23 @@ class CashCardPolicy
     }
 
     /**
-     * Whether the user hands it back to its pengusul to be fixed, even after
-     * it was approved: its Manager UL until it is processed, its PIC
-     * Keuangan while it is at Keuangan, its TL Keuangan from its desk on,
-     * processed or not, and the administrator at any step once raised.
+     * Whether the user hands it back to its pengusul to be fixed: its
+     * Manager UL, while it waits on them.
      */
     public function returnToProposer(User $user, CashCard $card): bool
     {
-        $state = $card->state;
+        return $this->decide($user, $card);
+    }
 
-        if ($user->isAdministrator()) {
-            return ! $state->isEditable();
-        }
-
-        if ($user->role === UserRole::ManagerUl && $card->manager_id === $user->id
-            && in_array($state, [CashCardState::MenungguManager, CashCardState::DiKeuangan, CashCardState::MenungguTlKeuangan], true)) {
-            return true;
-        }
-
-        if ($card->finance_pic_id !== null && $card->finance_pic_id === $user->id
-            && in_array($state, [CashCardState::DiKeuangan, CashCardState::MenungguTlKeuangan], true)) {
-            return true;
-        }
-
-        return in_array($state, [CashCardState::MenungguTlKeuangan, CashCardState::Selesai], true)
-            && $card->financeLead()?->id === $user->id;
+    /**
+     * Whether the user hands it back to its Staf Keuangan to be fixed: its
+     * TL Keuangan, while it waits on them and even once processed.
+     */
+    public function returnToFinance(User $user, CashCard $card): bool
+    {
+        return in_array($card->state, [CashCardState::MenungguTlKeuangan, CashCardState::Selesai], true)
+            && $card->finance_pic_id !== null
+            && ($user->isAdministrator() || $card->financeLead()?->id === $user->id);
     }
 
     /**

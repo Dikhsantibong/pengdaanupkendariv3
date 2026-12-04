@@ -38,10 +38,9 @@ enum CashCardState: string
     {
         return match ($this) {
             self::MenungguManager => 'Manager UL',
-            self::DiKeuangan => 'Staf Keuangan',
             self::MenungguTlKeuangan => 'TL Keuangan',
             self::Selesai => 'TL Keuangan (setelah selesai diproses)',
-            self::Draft, self::Dikembalikan => 'Pengusul',
+            self::Draft, self::Dikembalikan, self::DiKeuangan => 'Pengusul',
         };
     }
 
