@@ -20,6 +20,5 @@ Route::middleware(['auth', 'verified'])->prefix('cash-card')->name('cash-cards.'
         Route::post('{cashCard}/kembalikan', [CashCardController::class, 'return'])->name('return');
         Route::put('{cashCard}/keuangan', [CashCardController::class, 'finance'])->name('finance');
         Route::post('{cashCard}/proses', [CashCardController::class, 'process'])->name('process');
-        Route::post('{cashCard}/kembalikan-keuangan', [CashCardController::class, 'returnToFinance'])->name('return-finance');
     });
 });

@@ -40,7 +40,8 @@ enum CashCardState: string
             self::MenungguManager => 'Manager UL',
             self::MenungguTlKeuangan => 'TL Keuangan',
             self::Selesai => 'TL Keuangan (setelah selesai diproses)',
-            self::Draft, self::Dikembalikan, self::DiKeuangan => 'Pengusul',
+            self::DiKeuangan => 'Staf Keuangan',
+            self::Draft, self::Dikembalikan => 'Pengusul',
         };
     }
 

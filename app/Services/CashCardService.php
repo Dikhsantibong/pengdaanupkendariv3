@@ -142,7 +142,8 @@ class CashCardService
     }
 
     /**
-     * The Manager UL hands it back to the pengusul to be fixed, with a note.
+     * The Manager UL, or TL Keuangan even once processed, hands it back to
+     * the pengusul to be fixed, with a note.
      * Raised again, it goes through every step anew.
      */
     public function return(CashCard $card, User $by, string $note): void
@@ -153,6 +154,9 @@ class CashCardService
             'returned_at' => now(),
             'returned_from' => $card->state->value,
             'return_note' => $note,
+            // Handed back once processed, it is no longer done.
+            'processed_by' => null,
+            'processed_at' => null,
         ])->save();
     }
 
@@ -201,25 +205,6 @@ class CashCardService
             'state' => CashCardState::Selesai,
             'processed_by' => $lead->id,
             'processed_at' => now(),
-        ])->save();
-    }
-
-    /**
-     * TL Keuangan hands it back to the Staf Keuangan to be fixed, with a
-     * note: while it waits on them, or once processed, which undoes the
-     * processing. The staff submits it to TL Keuangan again.
-     */
-    public function returnToFinance(CashCard $card, User $lead, string $note): void
-    {
-        $card->forceFill([
-            'state' => CashCardState::DiKeuangan,
-            'finance_return_note' => $note,
-            'returned_by' => $lead->id,
-            'returned_at' => now(),
-            'returned_from' => $card->state->value,
-            'return_note' => $note,
-            'processed_by' => null,
-            'processed_at' => null,
         ])->save();
     }
 

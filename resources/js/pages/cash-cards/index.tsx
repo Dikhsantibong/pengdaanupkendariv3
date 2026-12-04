@@ -103,7 +103,6 @@ type CashCard = {
     returned_at: string | null;
     returned_from: string | null;
     return_note: string | null;
-    returned_to: 'pengusul' | 'keuangan' | null;
     created_at: string | null;
     can: {
         update: boolean;
@@ -111,7 +110,7 @@ type CashCard = {
         decide: boolean;
         finance: boolean;
         process: boolean;
-        returnToFinance: boolean;
+        returnToProposer: boolean;
     };
 };
 
@@ -879,9 +878,9 @@ function CardFormDialog({
                     </DialogDescription>
                 </DialogHeader>
 
-                {card?.state === 'dikembalikan' &&
-                    card.returned_to === 'pengusul' &&
-                    card.return_note && <ReturnNotice card={card} />}
+                {card?.state === 'dikembalikan' && card.return_note && (
+                    <ReturnNotice card={card} />
+                )}
 
                 <div className="grid gap-4">
                     <div className="grid gap-1.5">
@@ -1166,7 +1165,7 @@ function DetailDialog({
         ? card.can.decide ||
           card.can.finance ||
           card.can.process ||
-          card.can.returnToFinance
+          card.can.returnToProposer
         : false;
 
     return (
@@ -1222,7 +1221,6 @@ function DetailDialog({
                         >
                             <div className="flex min-w-0 flex-col gap-3">
                                 {card.state === 'dikembalikan' &&
-                                    card.returned_to === 'pengusul' &&
                                     card.return_note && (
                                         <ReturnNotice card={card} />
                                     )}
@@ -1310,8 +1308,11 @@ function DetailDialog({
                                             onDone={onClose}
                                         />
                                     )}
+                                    {/* The Manager UL's own panel already
+                                        returns it while it waits on them. */}
                                     {(card.can.process ||
-                                        card.can.returnToFinance) && (
+                                        (card.can.returnToProposer &&
+                                            !card.can.decide)) && (
                                         <LeadDecision
                                             card={card}
                                             onDone={onClose}
@@ -1441,7 +1442,7 @@ function History({ card }: { card: CashCard }) {
         },
         card.returned_at && {
             at: card.returned_at,
-            text: `Dikembalikan ke ${card.returned_to === 'keuangan' ? 'staf Keuangan' : 'pengusul'} untuk diperbaiki oleh ${card.returned_by ?? '—'}${card.returned_from ? ` (${card.returned_from})` : ''}: ${card.return_note ?? ''}`,
+            text: `Dikembalikan ke pengusul untuk diperbaiki oleh ${card.returned_by ?? '—'}${card.returned_from ? ` (${card.returned_from})` : ''}: ${card.return_note ?? ''}`,
             warn: true,
         },
         card.finance_submitted_at && {
@@ -1449,12 +1450,11 @@ function History({ card }: { card: CashCard }) {
             text: `PRK & COA diisi ${card.finance_submitted_by ?? 'Keuangan'}, diajukan ke TL Keuangan`,
         },
         // Older hand-backs to the staff, kept before the date was.
-        card.finance_return_note &&
-            card.returned_to !== 'keuangan' && {
-                at: null,
-                text: `Dikembalikan TL Keuangan: ${card.finance_return_note}`,
-                warn: true,
-            },
+        card.finance_return_note && {
+            at: null,
+            text: `Dikembalikan TL Keuangan: ${card.finance_return_note}`,
+            warn: true,
+        },
         card.processed_at && {
             at: card.processed_at,
             text: `Selesai diproses ${card.processed_by ?? 'TL Keuangan'}`,
@@ -1712,8 +1712,8 @@ function FinanceForm({
 }
 
 /**
- * TL Keuangan processes it, or hands it back to the Staf Keuangan to be
- * fixed: while it waits on them, and even once processed.
+ * TL Keuangan processes it, or hands it back to the pengusul to be fixed:
+ * while it waits on them, and even once processed.
  */
 function LeadDecision({
     card,
@@ -1733,15 +1733,15 @@ function LeadDecision({
             {processed && (
                 <p className="text-xs text-muted-foreground">
                     Sudah selesai diproses. Bila ada yang perlu diperbaiki,
-                    kembalikan ke staf Keuangan; staf memperbaiki lalu
-                    mengajukan ulang ke TL Keuangan.
+                    kembalikan ke pengusul; pengusul memperbaiki lalu mengajukan
+                    ulang dari awal (Manager UL).
                 </p>
             )}
             <Textarea
                 rows={2}
                 placeholder={
                     processed
-                        ? 'Apa yang perlu diperbaiki staf (wajib)'
+                        ? 'Apa yang perlu diperbaiki pengusul (wajib)'
                         : 'Catatan (wajib bila dikembalikan)'
                 }
                 aria-label="Catatan TL Keuangan"
@@ -1771,14 +1771,14 @@ function LeadDecision({
                     variant="outline"
                     disabled={form.processing || form.data.note.trim() === ''}
                     onClick={() =>
-                        form.post(cashCards.returnFinance(card.id).url, {
+                        form.post(cashCards.return(card.id).url, {
                             preserveScroll: true,
                             onSuccess: onDone,
                         })
                     }
                 >
                     <RotateCcw className="size-3.5" />
-                    Kembalikan ke Staf Keuangan
+                    Kembalikan ke Pengusul
                 </Button>
             </div>
         </div>

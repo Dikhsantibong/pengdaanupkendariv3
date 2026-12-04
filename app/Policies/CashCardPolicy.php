@@ -73,19 +73,15 @@ class CashCardPolicy
 
     /**
      * Whether the user hands it back to its pengusul to be fixed: its
-     * Manager UL, while it waits on them.
+     * Manager UL while it waits on them, then TL Keuangan while it waits on
+     * them and even once processed.
      */
     public function returnToProposer(User $user, CashCard $card): bool
     {
-        return $this->decide($user, $card);
-    }
+        if ($this->decide($user, $card)) {
+            return true;
+        }
 
-    /**
-     * Whether the user hands it back to its Staf Keuangan to be fixed: its
-     * TL Keuangan, while it waits on them and even once processed.
-     */
-    public function returnToFinance(User $user, CashCard $card): bool
-    {
         return in_array($card->state, [CashCardState::MenungguTlKeuangan, CashCardState::Selesai], true)
             && $card->finance_pic_id !== null
             && ($user->isAdministrator() || $card->financeLead()?->id === $user->id);
@@ -101,8 +97,7 @@ class CashCardPolicy
     }
 
     /**
-     * Whether the user processes it or hands it back: TL Keuangan above its
-     * PIC Keuangan.
+     * Whether the user processes it: TL Keuangan above its PIC Keuangan.
      */
     public function process(User $user, CashCard $card): bool
     {
