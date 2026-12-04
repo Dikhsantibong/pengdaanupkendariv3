@@ -99,11 +99,22 @@ class CashCardService
         }
 
         DB::transaction(function () use ($card, $manager): void {
+            // Raised again after a return, it starts the road anew: the
+            // earlier decisions are cleared (the PRK and COA stay, to be
+            // checked again by Keuangan).
             $card->forceFill([
                 'number' => $card->number ?? $this->nextNumber(),
                 'state' => CashCardState::MenungguManager,
                 'manager_id' => $manager->id,
                 'submitted_at' => now(),
+                'manager_decided_by' => null,
+                'manager_decided_at' => null,
+                'manager_note' => null,
+                'finance_submitted_by' => null,
+                'finance_submitted_at' => null,
+                'finance_return_note' => null,
+                'processed_by' => null,
+                'processed_at' => null,
             ])->save();
         });
     }
@@ -131,15 +142,18 @@ class CashCardService
     }
 
     /**
-     * The Manager UL hands it back to the pengusul, with a note.
+     * Hand it back to the pengusul to be fixed, with a note: from the
+     * Manager UL, Staf Keuangan or TL Keuangan, even once processed. Raised
+     * again, it goes through every step anew.
      */
-    public function return(CashCard $card, User $manager, string $note): void
+    public function return(CashCard $card, User $by, string $note): void
     {
         $card->forceFill([
             'state' => CashCardState::Dikembalikan,
-            'manager_decided_by' => $manager->id,
-            'manager_decided_at' => now(),
-            'manager_note' => $note,
+            'returned_by' => $by->id,
+            'returned_at' => now(),
+            'returned_from' => $card->state->value,
+            'return_note' => $note,
         ])->save();
     }
 

@@ -32,6 +32,20 @@ enum CashCardState: string
     }
 
     /**
+     * The step a card was handed back from, as the pengusul reads it.
+     */
+    public function returnedFromLabel(): string
+    {
+        return match ($this) {
+            self::MenungguManager => 'Manager UL',
+            self::DiKeuangan => 'Staf Keuangan',
+            self::MenungguTlKeuangan => 'TL Keuangan',
+            self::Selesai => 'TL Keuangan (setelah selesai diproses)',
+            self::Draft, self::Dikembalikan => 'Pengusul',
+        };
+    }
+
+    /**
      * Whether the pengusul may still change it.
      */
     public function isEditable(): bool

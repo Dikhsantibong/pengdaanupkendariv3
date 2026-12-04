@@ -193,7 +193,7 @@ class CashCardController extends Controller
      */
     public function return(Request $request, CashCard $cashCard): RedirectResponse
     {
-        $this->authorize('decide', $cashCard);
+        $this->authorize('returnToProposer', $cashCard);
 
         $validated = $request->validate(['note' => ['required', 'string', 'max:2000']], [], ['note' => 'catatan']);
 
@@ -201,7 +201,7 @@ class CashCardController extends Controller
         $user = $request->user();
         $this->cards->return($cashCard, $user, $validated['note']);
 
-        return $this->done('Cash card dikembalikan ke pengusul.');
+        return $this->done('Cash card dikembalikan ke pengusul untuk diperbaiki.');
     }
 
     /**
@@ -340,7 +340,7 @@ class CashCardController extends Controller
         $visible = CashCard::query()->visibleTo($user);
 
         return ($filters['view'] === 'mine' && ! $user->isAdministrator() ? $this->awaiting($visible, $user) : $visible)
-            ->with(['items', 'proposer:id,name', 'manager:id,name', 'managerDecider:id,name', 'financePic:id,name,team_leader_id', 'financePic.teamLeader:id,name', 'financeSubmitter:id,name', 'processor:id,name'])
+            ->with(['items', 'proposer:id,name', 'manager:id,name', 'managerDecider:id,name', 'financePic:id,name,team_leader_id', 'financePic.teamLeader:id,name', 'financeSubmitter:id,name', 'processor:id,name', 'returner:id,name'])
             ->when($filters['search'], fn (Builder $query, string $search) => $query->where(fn (Builder $inner) => $inner
                 ->where('title', 'like', "%{$search}%")
                 ->orWhere('number', 'like', "%{$search}%")
@@ -399,6 +399,10 @@ class CashCardController extends Controller
             'finance_return_note' => $card->finance_return_note,
             'processed_by' => $card->processor?->name,
             'processed_at' => $card->processed_at?->toIso8601String(),
+            'returned_by' => $card->returner?->name,
+            'returned_at' => $card->returned_at?->toIso8601String(),
+            'returned_from' => $card->returned_from === null ? null : CashCardState::tryFrom($card->returned_from)?->returnedFromLabel(),
+            'return_note' => $card->return_note,
             'created_at' => $card->created_at?->toIso8601String(),
             'can' => [
                 'update' => $user->can('update', $card),
@@ -406,6 +410,7 @@ class CashCardController extends Controller
                 'decide' => $user->can('decide', $card),
                 'finance' => $user->can('fillFinance', $card),
                 'process' => $user->can('process', $card),
+                'returnToProposer' => $user->can('returnToProposer', $card),
             ],
         ];
     }

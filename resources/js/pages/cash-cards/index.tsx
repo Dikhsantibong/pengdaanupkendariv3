@@ -14,6 +14,7 @@ import {
     Send,
     Settings2,
     Trash2,
+    Undo2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -98,6 +99,11 @@ type CashCard = {
     finance_return_note: string | null;
     processed_by: string | null;
     processed_at: string | null;
+    /** The last hand-back to the pengusul, to be fixed. */
+    returned_by: string | null;
+    returned_at: string | null;
+    returned_from: string | null;
+    return_note: string | null;
     created_at: string | null;
     can: {
         update: boolean;
@@ -105,6 +111,7 @@ type CashCard = {
         decide: boolean;
         finance: boolean;
         process: boolean;
+        returnToProposer: boolean;
     };
 };
 
@@ -872,6 +879,10 @@ function CardFormDialog({
                     </DialogDescription>
                 </DialogHeader>
 
+                {card?.state === 'dikembalikan' && card.return_note && (
+                    <ReturnNotice card={card} />
+                )}
+
                 <div className="grid gap-4">
                     <div className="grid gap-1.5">
                         <Label htmlFor="cc-title">Judul Pekerjaan</Label>
@@ -1152,7 +1163,10 @@ function DetailDialog({
     };
 
     const hasAction = card
-        ? card.can.decide || card.can.finance || card.can.process
+        ? card.can.decide ||
+          card.can.finance ||
+          card.can.process ||
+          card.can.returnToProposer
         : false;
 
     return (
@@ -1207,6 +1221,10 @@ function DetailDialog({
                             )}
                         >
                             <div className="flex min-w-0 flex-col gap-3">
+                                {card.state === 'dikembalikan' &&
+                                    card.return_note && (
+                                        <ReturnNotice card={card} />
+                                    )}
                                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-md border border-border p-3 sm:grid-cols-4">
                                     <Field label="Nilai">
                                         <span className="text-base font-semibold">
@@ -1297,6 +1315,15 @@ function DetailDialog({
                                             onDone={onClose}
                                         />
                                     )}
+                                    {/* The Manager UL's own panel already
+                                        returns it while it waits on them. */}
+                                    {card.can.returnToProposer &&
+                                        !card.can.decide && (
+                                            <ReturnToProposer
+                                                card={card}
+                                                onDone={onClose}
+                                            />
+                                        )}
                                     <History card={card} />
                                 </div>
                             )}
@@ -1417,8 +1444,12 @@ function History({ card }: { card: CashCard }) {
         },
         card.manager_decided_at && {
             at: card.manager_decided_at,
-            text: `${card.state === 'dikembalikan' ? 'Dikembalikan' : 'Disetujui'} ${card.manager_decided_by ?? 'Manager UL'}${card.manager_note ? `: ${card.manager_note}` : ''}`,
-            warn: card.state === 'dikembalikan',
+            text: `Disetujui ${card.manager_decided_by ?? 'Manager UL'}${card.manager_note ? `: ${card.manager_note}` : ''}`,
+        },
+        card.returned_at && {
+            at: card.returned_at,
+            text: `Dikembalikan ke pengusul untuk diperbaiki oleh ${card.returned_by ?? '—'}${card.returned_from ? ` (${card.returned_from})` : ''}: ${card.return_note ?? ''}`,
+            warn: true,
         },
         card.finance_submitted_at && {
             at: card.finance_submitted_at,
@@ -1438,6 +1469,11 @@ function History({ card }: { card: CashCard }) {
         text: string;
         warn?: boolean;
     }>;
+
+    // In the order they happened; a note without a date stays last.
+    rows.sort((a, b) =>
+        a.at === null ? 1 : b.at === null ? -1 : a.at.localeCompare(b.at),
+    );
 
     if (rows.length === 0) {
         return null;
@@ -1470,6 +1506,97 @@ function History({ card }: { card: CashCard }) {
                 </li>
             ))}
         </ul>
+    );
+}
+
+/** Why the card came back to its pengusul, and from whom. */
+function ReturnNotice({ card }: { card: CashCard }) {
+    return (
+        <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">
+            <p className="font-semibold text-destructive">
+                Dikembalikan untuk diperbaiki
+                {card.returned_from ? ` oleh ${card.returned_from}` : ''}
+            </p>
+            <p className="mt-0.5">{card.return_note}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+                {card.returned_by}
+                {card.returned_at
+                    ? ` · ${formatDateTime(card.returned_at)}`
+                    : ''}
+            </p>
+        </div>
+    );
+}
+
+/**
+ * Hand the card back to its pengusul to be fixed, even after it was
+ * approved: from Staf Keuangan, TL Keuangan or the Manager UL.
+ */
+function ReturnToProposer({
+    card,
+    onDone,
+}: {
+    card: CashCard;
+    onDone: () => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const form = useForm({ note: '' });
+
+    if (!open) {
+        return (
+            <Button
+                variant="outline"
+                className="border-destructive/40 text-destructive hover:bg-destructive/5 hover:text-destructive"
+                onClick={() => setOpen(true)}
+            >
+                <Undo2 className="size-4" />
+                Kembalikan ke Pengusul untuk Diperbaiki
+            </Button>
+        );
+    }
+
+    return (
+        <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
+            <Label htmlFor="return-note" className="text-sm font-semibold">
+                Kembalikan ke Pengusul untuk Diperbaiki
+            </Label>
+            <p className="text-xs text-muted-foreground">
+                Pengusul memperbaiki lalu mengajukan ulang; cash card kembali
+                melewati Manager UL, Staf Keuangan, dan TL Keuangan.
+            </p>
+            <Textarea
+                id="return-note"
+                rows={2}
+                placeholder="Apa yang perlu diperbaiki (wajib)"
+                value={form.data.note}
+                onChange={(event) => form.setData('note', event.target.value)}
+            />
+            <InputError message={form.errors.note} />
+            <div className="flex flex-wrap gap-2">
+                <Button
+                    size="sm"
+                    variant="destructive"
+                    disabled={form.processing || form.data.note.trim() === ''}
+                    onClick={() =>
+                        form.post(cashCards.return(card.id).url, {
+                            preserveScroll: true,
+                            onSuccess: onDone,
+                        })
+                    }
+                >
+                    <Undo2 className="size-3.5" />
+                    Kembalikan
+                </Button>
+                <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={form.processing}
+                    onClick={() => setOpen(false)}
+                >
+                    Batal
+                </Button>
+            </div>
+        </div>
     );
 }
 

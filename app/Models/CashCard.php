@@ -46,6 +46,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $finance_return_note
  * @property int|null $processed_by
  * @property CarbonImmutable|null $processed_at
+ * @property int|null $returned_by
+ * @property CarbonImmutable|null $returned_at
+ * @property string|null $returned_from
+ * @property string|null $return_note
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read User $proposer
@@ -54,6 +58,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property-read User|null $financePic
  * @property-read User|null $financeSubmitter
  * @property-read User|null $processor
+ * @property-read User|null $returner
  * @property-read Collection<int, CashCardItem> $items
  */
 #[Fillable(['title', 'location', 'period_year', 'period_month', 'value', 'volume', 'unit_of_measure'])]
@@ -166,6 +171,16 @@ class CashCard extends Model
     }
 
     /**
+     * Who last handed it back to the pengusul to be fixed.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function returner(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'returned_by')->withTrashed();
+    }
+
+    /**
      * The TL Keuangan who processes it: the team leader of its PIC
      * Keuangan, or the PIC itself when it leads no one above it.
      */
@@ -224,6 +239,7 @@ class CashCard extends Model
             'manager_decided_at' => 'datetime',
             'finance_submitted_at' => 'datetime',
             'processed_at' => 'datetime',
+            'returned_at' => 'datetime',
         ];
     }
 }

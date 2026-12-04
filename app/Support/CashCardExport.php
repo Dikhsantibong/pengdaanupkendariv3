@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\CashCardState;
 use App\Models\CashCard;
 use App\Models\CashCardItem;
 use Carbon\CarbonInterface;
@@ -56,6 +57,7 @@ class CashCardExport
         ['TANGGAL KE TL KEUANGAN', 17],
         ['TL KEUANGAN', 22],
         ['TANGGAL SELESAI', 17],
+        ['DIKEMBALIKAN KE PENGUSUL', 36],
     ];
 
     /**
@@ -141,6 +143,7 @@ class CashCardExport
                 $this->date($card->finance_submitted_at),
                 $card->financeLead()?->name,
                 $this->date($card->processed_at),
+                $this->returned($card),
             ], amountColumns: [self::VALUE_COLUMN]));
         }
 
@@ -287,6 +290,27 @@ class CashCardExport
         }
 
         return new Row($cells);
+    }
+
+    /**
+     * The last hand-back to the pengusul: by whom, from which step, when
+     * and why.
+     */
+    private function returned(CashCard $card): ?string
+    {
+        if ($card->returned_at === null) {
+            return null;
+        }
+
+        $from = $card->returned_from === null ? null : CashCardState::tryFrom($card->returned_from)?->returnedFromLabel();
+
+        return trim(sprintf(
+            '%s (%s, %s): %s',
+            $card->returner->name ?? '-',
+            $from ?? '-',
+            $this->date($card->returned_at),
+            $card->return_note,
+        ));
     }
 
     /**

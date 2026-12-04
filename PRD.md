@@ -1562,6 +1562,14 @@ Menu **Cash Card** (`/cash-card`, halaman `cash-cards/index`) untuk pengajuan ca
   3. Setelah disetujui, cash card masuk ke **PIC Keuangan** yang ditetapkan Administrator untuk UL tersebut. Status: *Di Staf Keuangan*.
   4. **Staf Keuangan (PIC)** mengisi **Nomor PRK** dari Perencanaan Anggaran (deskripsi PRK tampil), dan **COA** dari COA aktif (deskripsi, ringkasan, dan bidang tampil). Ia bisa menyimpan dulu, lalu **Ajukan ke TL Keuangan**.
   5. **TL Keuangan** (TL dari PIC Keuangan) menekan **Proses Selesai**, yang menjadi titik akhir (*Selesai*), atau mengembalikan ke staf keuangan dengan catatan.
+- **Kembalikan ke Pengusul untuk Diperbaiki** (rute `cash-cards.return`, policy `returnToProposer`): cash card yang sudah disetujui tetap bisa dikembalikan ke pengusul, dengan catatan wajib.
+  - **Manager UL:** selama belum Selesai (Menunggu Manager UL, Di Staf Keuangan, Menunggu TL Keuangan).
+  - **Staf/PIC Keuangan:** saat Di Staf Keuangan atau Menunggu TL Keuangan.
+  - **TL Keuangan:** saat Menunggu TL Keuangan, bahkan setelah **Selesai**.
+  - **Administrator:** di tahap mana pun setelah diajukan.
+  - Status menjadi *Dikembalikan ke Pengusul*. Disimpan `returned_by`, `returned_at`, `returned_from` (tahap asal), dan `return_note`. Pengusul melihat kotak merah "Dikembalikan untuk diperbaiki oleh …" di detail dan di form ubah.
+  - Setelah diperbaiki dan diajukan ulang, cash card **mengulang seluruh alur** dari Manager UL: keputusan Manager, pengajuan Keuangan, dan proses TL dikosongkan. PRK/COA tetap terisi untuk diperiksa ulang Keuangan.
+  - Pengembalian tercatat di riwayat (urut waktu) dan di kolom Excel *DIKEMBALIKAN KE PENGUSUL*.
 - **Pengaturan PIC Keuangan:** panel khusus Administrator di halaman Cash Card. Ada satu PIC (akun berperan Keuangan) per UL, disimpan di `AppSetting` (`App\Support\CashCardSettings`). Jika PIC diganti, cash card UL itu yang sedang di staf keuangan ikut pindah ke PIC baru. Manager UL tidak bisa menyetujui sebelum PIC UL-nya ditetapkan.
 - **Visibilitas:**
   - Administrator: semua.
@@ -3576,3 +3584,10 @@ DO dan amandemen kini berjalan dengan alur yang **sama**:
 - **Modal persetujuan:** tata letak dua kolom yang muat di layar laptop 1366×768 tanpa gulir samping/bawah. Panel aksi ada di kanan atas, dan Rincian memakai tabel ringkas selebar kolom.
 - **Migrasi:** `2026_12_04_031756_add_the_period_to_cash_cards`.
 - **Test:** `CashCardTest::test_a_card_is_raised_for_a_period` (baru); test ekspor diperluas untuk filter periode dan kolom PERIODE.
+
+### Cash Card: Kembalikan ke Pengusul Setelah Disetujui (4 Desember 2026)
+
+- Staf Keuangan, TL Keuangan (termasuk setelah Selesai), Manager UL (sebelum Selesai), dan Administrator dapat **mengembalikan cash card ke pengusul untuk diperbaiki**, dengan catatan wajib. Tombolnya ada di panel kanan modal detail.
+- Pengusul melihat alasan dan asal pengembalian. Setelah diajukan ulang, cash card mengulang alur dari Manager UL.
+- **Migrasi:** `2026_12_04_033514_record_who_returned_a_cash_card` (`returned_by`, `returned_at`, `returned_from`, `return_note`).
+- **Test:** `CashCardTest::test_keuangan_and_tl_keuangan_return_an_approved_card_to_its_pengusul_to_be_fixed` (baru).
