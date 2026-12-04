@@ -206,7 +206,7 @@ enum Permission: string
             self::ProcessPayment => [UserRole::Keuangan],
             // Anggaran keeps the budget plan; the team leaders read it.
             self::ManageBudgetPlans => [UserRole::Anggaran],
-            self::MenuBudgetPlans => [UserRole::Anggaran, UserRole::TeamLeaderPengadaan, UserRole::TeamLeaderIcc],
+            self::MenuBudgetPlans => [UserRole::Anggaran, UserRole::TeamLeaderPengadaan, UserRole::TeamLeaderIcc, UserRole::Manager],
             // Staf & TL request COA; Keuangan reviews, edits, and activates them.
             self::RequestCoa => [
                 UserRole::Pengusul,
@@ -234,19 +234,27 @@ enum Permission: string
                 UserRole::TeamLeaderIcc,
             ],
             // Keuangan follows every job on to the payments it will make.
-            self::ViewAllProcurements => [UserRole::TeamLeaderPengadaan, UserRole::TeamLeaderIcc, UserRole::Keuangan],
+            self::ViewAllProcurements => [UserRole::TeamLeaderPengadaan, UserRole::TeamLeaderIcc, UserRole::Keuangan, UserRole::Manager],
             self::ManageVendorAssessments,
             self::ManageMasterData => [],
             // The administrator only, until given to other roles.
             self::ViewAllProposals => [],
-            // Every menu was open to everyone before it became a right.
-            self::MenuPlanning,
-            self::MenuExecution,
-            self::MenuApprovals,
+            // The Manager UP watches: monitoring, reports and the archive,
+            // never a working board.
             self::MenuDocuments,
             self::MenuMonitoring,
             self::MenuReports,
             self::MenuPublicMonitoring => [
+                UserRole::TeamLeaderPengadaan,
+                UserRole::TeamLeaderIcc,
+                UserRole::PicPerencana,
+                UserRole::PicPelaksana,
+                UserRole::Manager,
+            ],
+            // Every menu was open to everyone before it became a right.
+            self::MenuPlanning,
+            self::MenuExecution,
+            self::MenuApprovals => [
                 UserRole::TeamLeaderPengadaan,
                 UserRole::TeamLeaderIcc,
                 UserRole::PicPerencana,

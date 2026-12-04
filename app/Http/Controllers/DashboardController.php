@@ -14,6 +14,7 @@ use App\Support\DashboardFilters;
 use App\Support\DashboardStage;
 use App\Support\DashboardTasks;
 use App\Support\FilterPeriod;
+use App\Support\ManagerOverview;
 use App\Support\RoleDashboard;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -70,6 +71,14 @@ class DashboardController extends Controller
             return Inertia::render('dashboard', [
                 ...$shared,
                 'role' => fn () => RoleDashboard::for($user, $profile, $card),
+            ]);
+        }
+
+        // The Manager UP watches every job from a dashboard of its own.
+        if ($user->role->isMonitorOnly()) {
+            return Inertia::render('manager/dashboard', [
+                ...$shared,
+                'overview' => fn () => ManagerOverview::build(),
             ]);
         }
 

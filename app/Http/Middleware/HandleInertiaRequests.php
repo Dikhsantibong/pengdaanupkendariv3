@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Enums\Permission;
+use App\Models\CashCard;
 use App\Models\Procurement;
 use App\Support\Impersonation;
 use App\Support\MaintenanceMode;
@@ -63,6 +64,9 @@ class HandleInertiaRequests extends Middleware
                     'manageVendorAssessments' => $user !== null && Gate::forUser($user)->allows('manage-vendor-assessments'),
                     'requestCoa' => $user !== null && $user->hasPermission(Permission::RequestCoa),
                     'manageCoaRequests' => $user !== null && $user->hasPermission(Permission::ManageCoaRequests),
+                    // The Cash Card menu, and whether it is the only one.
+                    'cashCards' => $user !== null && Gate::forUser($user)->allows('viewAny', CashCard::class),
+                    'cashCardOnly' => $user !== null && $user->role->isCashCardOnly(),
                     // Which menus to show, keyed by the right's name.
                     'menus' => collect(Permission::cases())
                         ->filter(fn (Permission $permission): bool => str_starts_with($permission->value, 'menu.'))

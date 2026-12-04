@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\UlGroup;
 use App\Enums\UserRole;
 use App\Http\Requests\StoreUserRequest;
 use App\Http\Requests\UpdateUserRequest;
@@ -79,6 +80,8 @@ class UserController extends Controller
                     'work_director' => $user->workDirector?->name,
                     'team_leader_id' => $user->team_leader_id,
                     'team_leader' => $user->teamLeader?->name,
+                    'ul_group' => $user->ul_group?->value,
+                    'ul_group_label' => $user->cashCardGroup()?->label(),
                     'level' => $this->levelOf($user),
                     'team_size' => $user->team_members_count,
                     'is_active' => $user->is_active,
@@ -92,6 +95,7 @@ class UserController extends Controller
                 ->values()
                 ->all(),
             'roles' => UserRole::options(),
+            'ulGroups' => UlGroup::options(),
             // Anyone may be a team leader: their staff's proposals reach them first.
             'teamLeaders' => User::query()
                 ->active()
@@ -117,6 +121,7 @@ class UserController extends Controller
     public function store(StoreUserRequest $request): RedirectResponse
     {
         $user = new User($request->safe()->except('password'));
+        $this->keepUlGroupForManagerUl($user);
         $user->password = $request->string('password')->value();
         $user->forceFill(['email_verified_at' => now()]);
         $user->save();
@@ -134,6 +139,7 @@ class UserController extends Controller
         $this->guardLastAdministrator($request, $user);
 
         $user->fill($request->safe()->except('password'));
+        $this->keepUlGroupForManagerUl($user);
 
         if ($request->filled('password')) {
             $user->password = $request->string('password')->value();
@@ -168,6 +174,16 @@ class UserController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Pengguna dinonaktifkan.']);
 
         return back();
+    }
+
+    /**
+     * Only a Manager UL leads a UL.
+     */
+    protected function keepUlGroupForManagerUl(User $user): void
+    {
+        if ($user->role !== UserRole::ManagerUl) {
+            $user->ul_group = null;
+        }
     }
 
     /**

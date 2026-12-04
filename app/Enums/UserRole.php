@@ -13,6 +13,12 @@ enum UserRole: string
     case Pengusul = 'pengusul';
     case Keuangan = 'keuangan';
     case Anggaran = 'anggaran';
+    /** Manager UP: follows every job, its budget and its payments, read-only. */
+    case Manager = 'manager';
+    /** Manager UL: approves the cash cards of its UL, and nothing else. */
+    case ManagerUl = 'manager_ul';
+    /** Pengusul UL: raises cash cards for its UL, and nothing else. */
+    case PengusulUl = 'pengusul_ul';
 
     /**
      * Get the human readable label for the role.
@@ -29,6 +35,9 @@ enum UserRole: string
             self::Pengusul => 'Pengusul (Staf/TL Bidang)',
             self::Keuangan => 'Keuangan',
             self::Anggaran => 'Anggaran',
+            self::Manager => 'Manager UP',
+            self::ManagerUl => 'Manager UL',
+            self::PengusulUl => 'Pengusul Cash Card (UL)',
         };
     }
 
@@ -38,6 +47,23 @@ enum UserRole: string
     public function isSupervisor(): bool
     {
         return in_array($this, [self::Administrator, self::TeamLeaderPengadaan, self::TeamLeaderIcc], true);
+    }
+
+    /**
+     * Whether the role only watches: it sees every job and acts on none.
+     */
+    public function isMonitorOnly(): bool
+    {
+        return $this === self::Manager;
+    }
+
+    /**
+     * Whether the role works on cash cards only: every other menu and page
+     * stays closed to it.
+     */
+    public function isCashCardOnly(): bool
+    {
+        return in_array($this, [self::ManagerUl, self::PengusulUl], true);
     }
 
     /**

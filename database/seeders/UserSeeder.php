@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Enums\UlGroup;
 use App\Enums\UserRole;
 use App\Models\Procurement;
 use App\Models\ProcurementActivity;
@@ -20,7 +21,7 @@ class UserSeeder extends Seeder
      * The login address is stated rather than derived from the name, so that
      * renaming an account never orphans the credentials behind it.
      *
-     * @var array<int, array{email: string, name: string, role: UserRole, position: string}>
+     * @var array<int, array{email: string, name: string, role: UserRole, position: string, ul_group?: UlGroup}>
      */
     protected const ACCOUNTS = [
         [
@@ -28,6 +29,40 @@ class UserSeeder extends Seeder
             'name' => 'Administrator Sistem',
             'role' => UserRole::Administrator,
             'position' => 'Administrator',
+        ],
+        [
+            'email' => 'manager.up@upkendari.test',
+            'name' => 'Manager UP Kendari',
+            'role' => UserRole::Manager,
+            'position' => 'Manager UP',
+        ],
+        [
+            'email' => 'manager.ul.wuawua@upkendari.test',
+            'name' => 'Manager ULPLTD Wua Wua',
+            'role' => UserRole::ManagerUl,
+            'position' => 'Manager UL',
+            'ul_group' => UlGroup::WuaWua,
+        ],
+        [
+            'email' => 'manager.ul.poasia@upkendari.test',
+            'name' => 'Manager ULPLTD Poasia',
+            'role' => UserRole::ManagerUl,
+            'position' => 'Manager UL',
+            'ul_group' => UlGroup::Poasia,
+        ],
+        [
+            'email' => 'manager.ul.kolaka@upkendari.test',
+            'name' => 'Manager ULPLTD Kolaka',
+            'role' => UserRole::ManagerUl,
+            'position' => 'Manager UL',
+            'ul_group' => UlGroup::Kolaka,
+        ],
+        [
+            'email' => 'manager.ul.baubau@upkendari.test',
+            'name' => 'Manager ULPLTD Bau Bau',
+            'role' => UserRole::ManagerUl,
+            'position' => 'Manager UL',
+            'ul_group' => UlGroup::BauBau,
         ],
         [
             'email' => 'himatullah@upkendari.test',
@@ -85,6 +120,7 @@ class UserSeeder extends Seeder
                 'name' => $account['name'],
                 'role' => $account['role'],
                 'position' => $account['position'],
+                'ul_group' => $account['ul_group'] ?? null,
                 'is_active' => true,
             ]);
 

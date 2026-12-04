@@ -62,6 +62,10 @@ type ManagedUser = {
     work_director: string | null;
     team_leader_id: number | null;
     team_leader: string | null;
+    /** The UL a Manager UL leads. */
+    ul_group: string | null;
+    /** The UL whose cash cards the account works on. */
+    ul_group_label: string | null;
     /** Where the account sits: direksi, tl, staf or lainnya. */
     level: string;
     team_size: number;
@@ -77,6 +81,7 @@ type UserFormValues = {
     position: string;
     work_director_id: string;
     team_leader_id: string;
+    ul_group: string;
     is_active: boolean;
     password: string;
     password_confirmation: string;
@@ -107,6 +112,7 @@ export default function UserIndex({
     roles,
     divisions,
     teamLeaders,
+    ulGroups = [],
 }: {
     users: ManagedUser[];
     filters: UserFilters;
@@ -114,6 +120,7 @@ export default function UserIndex({
     roles: EnumOption[];
     divisions: Array<{ value: number; label: string }>;
     teamLeaders: Array<{ value: number; label: string }>;
+    ulGroups?: Array<{ value: string; label: string; units: string[] }>;
 }) {
     const levelLabel = (level: string) =>
         levels.find((option) => option.value === level)?.label ?? level;
@@ -129,6 +136,7 @@ export default function UserIndex({
         position: '',
         work_director_id: NO_DIVISION,
         team_leader_id: NO_DIVISION,
+        ul_group: '',
         is_active: true,
         password: '',
         password_confirmation: '',
@@ -214,6 +222,7 @@ export default function UserIndex({
                 user.team_leader_id === null
                     ? NO_DIVISION
                     : String(user.team_leader_id),
+            ul_group: user.ul_group ?? '',
             is_active: user.is_active,
             password: '',
             password_confirmation: '',
@@ -242,6 +251,7 @@ export default function UserIndex({
                 data.team_leader_id === NO_DIVISION
                     ? null
                     : Number(data.team_leader_id),
+            ul_group: data.ul_group === '' ? null : data.ul_group,
         }));
 
         if (editing === null) {
@@ -772,11 +782,54 @@ export default function UserIndex({
                                 </SelectContent>
                             </Select>
                             <p className="text-xs text-muted-foreground">
-                                Usulan pekerjaan staf disetujui TL ini dulu,
-                                lalu Asman bidangnya.
+                                {form.data.role === 'pengusul_ul'
+                                    ? 'Wajib: pilih Manager UL yang menyetujui cash card akun ini.'
+                                    : 'Usulan pekerjaan staf disetujui TL ini dulu, lalu Asman bidangnya.'}
                             </p>
                             <InputError message={form.errors.team_leader_id} />
                         </div>
+
+                        {form.data.role === 'manager_ul' && (
+                            <div className="grid gap-2">
+                                <Label htmlFor="user-ul-group">
+                                    UL yang Dipimpin
+                                </Label>
+                                <Select
+                                    value={form.data.ul_group}
+                                    onValueChange={(value) =>
+                                        form.setData('ul_group', value)
+                                    }
+                                >
+                                    <SelectTrigger
+                                        id="user-ul-group"
+                                        className="w-full"
+                                    >
+                                        <SelectValue placeholder="Pilih UL" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {ulGroups.map((group) => (
+                                            <SelectItem
+                                                key={group.value}
+                                                value={group.value}
+                                            >
+                                                {group.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <p className="text-xs text-muted-foreground">
+                                    {ulGroups
+                                        .find(
+                                            (group) =>
+                                                group.value ===
+                                                form.data.ul_group,
+                                        )
+                                        ?.units.join(', ') ??
+                                        'Unit pilihan cash card mengikuti UL ini.'}
+                                </p>
+                                <InputError message={form.errors.ul_group} />
+                            </div>
+                        )}
 
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div className="grid gap-2">

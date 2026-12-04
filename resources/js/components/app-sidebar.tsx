@@ -7,6 +7,7 @@ import {
     CalendarClock,
     ClipboardCheck,
     ClipboardList,
+    CreditCard,
     FilePen,
     FileSignature,
     FileStack,
@@ -52,6 +53,7 @@ import { dashboard } from '@/routes';
 import accessRights from '@/routes/access-rights';
 import approvals from '@/routes/approvals';
 import budgetPlans from '@/routes/budget-plans';
+import cashCards from '@/routes/cash-cards';
 import coaRequests from '@/routes/coa-requests';
 import documents from '@/routes/documents';
 import execution from '@/routes/execution';
@@ -75,285 +77,304 @@ export function AppSidebar() {
     const { permissions } = auth;
     const { menus } = permissions;
 
-    const groups: NavGroup[] = [
-        {
-            title: '',
-            items: [
-                {
-                    title: 'Dashboard',
-                    href: dashboard(),
-                    icon: LayoutDashboard,
-                },
-            ],
-        },
-        {
-            title: 'Pengadaan',
-            items: [
-                // The PRK the proposers pick, kept by Anggaran.
-                ...(menus['budget-plans']
-                    ? [
-                          {
-                              title: 'Perencanaan Anggaran',
-                              href: budgetPlans.index(),
-                              icon: Wallet,
-                          },
-                      ]
-                    : []),
-                ...(menus['coa-requests']
-                    ? [
-                          {
-                              title:
-                                  permissions.manageCoaRequests &&
-                                  !permissions.requestCoa
-                                      ? 'Aktivasi COA'
-                                      : 'Request COA',
-                              href: coaRequests.index(),
-                              icon: Tag,
-                          },
-                      ]
-                    : []),
-                ...(permissions.createProcurement
-                    ? [
-                          {
-                              title: permissions.proposeOnly
-                                  ? 'Usulkan Pekerjaan'
-                                  : 'Buat Perencanaan Pengadaan',
-                              href: procurements.create(),
-                              icon: FileSignature,
-                          },
-                      ]
-                    : []),
-                ...(menus.proposals
-                    ? [
-                          {
-                              title: 'Usulan Pekerjaan',
-                              href: proposals.index(),
-                              icon: Inbox,
-                              matchNested: true,
-                          },
-                      ]
-                    : []),
-                {
-                    title: 'Daftar Pengadaan',
-                    href: procurements.index(),
-                    icon: ClipboardList,
-                    matchNested: true,
-                },
-                {
-                    title: 'Dibatalkan & Dihapus',
-                    href: procurements.archived.index(),
-                    icon: ArchiveX,
-                },
-                ...(permissions.assignPic
-                    ? [
-                          {
-                              title: 'Penunjukan PIC',
-                              href: picAssignments.index(),
-                              icon: UserSquare2,
-                          },
-                      ]
-                    : []),
-                ...(menus.planning
-                    ? [
-                          {
-                              title: 'Perencanaan',
-                              href: planning.index(),
-                              icon: CalendarClock,
-                          },
-                      ]
-                    : []),
-                ...(menus.execution
-                    ? [
-                          {
-                              title: 'Pelaksanaan',
-                              href: execution.index(),
-                              icon: Play,
-                          },
-                      ]
-                    : []),
-                ...(menus.handover
-                    ? [
-                          {
-                              title: 'Penyerahan',
-                              href: handover.index(),
-                              icon: PackageCheck,
-                          },
-                      ]
-                    : []),
-                ...(menus.finance
-                    ? [
-                          {
-                              title: 'Pembayaran',
-                              href: finance.index(),
-                              icon: Landmark,
-                          },
-                      ]
-                    : []),
-                ...(menus.approvals
-                    ? [
-                          {
-                              title: 'Approval',
-                              href: approvals.index(),
-                              icon: BadgeCheck,
-                          },
-                      ]
-                    : []),
-                ...(menus.documents
-                    ? [
-                          {
-                              title: 'Arsip Dokumen',
-                              href: documents.index(),
-                              icon: Archive,
-                          },
-                      ]
-                    : []),
-                ...(permissions.manageVendorAssessments
-                    ? [
-                          {
-                              title: 'Penilaian Penyedia',
-                              href: vendorAssessments.index(),
-                              icon: ClipboardCheck,
-                          },
-                      ]
-                    : []),
-            ],
-        },
-        {
-            title: 'Monitoring',
-            items: [
-                ...(menus.monitoring
-                    ? [
-                          {
-                              title: 'Monitoring Pengadaan',
-                              href: monitoring.index(),
-                              icon: Gauge,
-                          },
-                          {
-                              title: 'Monitoring Amandemen',
-                              href: monitoring.amendments(),
-                              icon: FilePen,
-                          },
-                          {
-                              title: 'Monitoring Delivery Order',
-                              href: monitoring.deliveryOrders(),
-                              icon: Truck,
-                          },
-                          {
-                              title: 'Monitoring Kontrak',
-                              href: monitoring.contracts(),
-                              icon: FileSignature,
-                          },
-                      ]
-                    : []),
-                ...(menus['public-monitoring']
-                    ? [
-                          {
-                              title: 'Monitoring Publik',
-                              href: publicMonitoring.planning(),
-                              icon: MonitorPlay,
-                          },
-                      ]
-                    : []),
-            ],
-        },
-        ...(permissions.manageUsers
-            ? [
-                  {
-                      title: 'Administrasi',
-                      items: [
-                          {
-                              title: 'Pengguna',
-                              href: users.index(),
-                              icon: UserCog,
-                          },
-                          {
-                              title: 'Hak Akses',
-                              href: accessRights.index(),
-                              icon: KeyRound,
-                          },
-                          {
-                              title: 'Mode Pemeliharaan',
-                              href: maintenance.edit(),
-                              icon: Wrench,
-                          },
-                      ],
-                  },
-              ]
-            : []),
-        ...(permissions.manageMasterData
-            ? [
-                  {
-                      title: 'Data Master',
-                      items: [
-                          {
-                              title: 'Pejabat Unit & Direksi',
-                              href: masterData.unitManagers.index(),
-                              icon: UserCheck,
-                          },
-                          {
-                              title: 'Mitra',
-                              href: masterData.partners.index(),
-                              icon: Handshake,
-                          },
-                          {
-                              title: 'Unit Tujuan',
-                              href: masterData.targetUnits.index(),
-                              icon: Building2,
-                          },
-                          {
-                              title: 'Metode Pengadaan',
-                              href: masterData.selectionMethods.index(),
-                              icon: Workflow,
-                          },
-                          {
-                              title: 'Sumber Anggaran',
-                              href: masterData.budgetSources.index(),
-                              icon: Wallet,
-                          },
-                          {
-                              title: 'Segmen COA',
-                              href: masterData.coaSegments.index(),
-                              icon: Layers,
-                          },
-                          {
-                              title: 'Jenis Kontrak',
-                              href: masterData.contractTypes.index(),
-                              icon: FileSignature,
-                          },
-                          {
-                              title: 'Format No Kontrak',
-                              href: masterData.contractNumberFormats.index(),
-                              icon: Hash,
-                          },
-                          {
-                              title: 'Status Progres',
-                              href: masterData.progressStatuses.index(),
-                              icon: Settings2,
-                          },
-                          {
-                              title: 'Item Checklist',
-                              href: masterData.checklistItems.index(),
-                              icon: ListChecks,
-                          },
-                          {
-                              // Jenis dokumen, templatenya, dan tahapan
-                              // yang memintanya, dalam satu layar.
-                              title: 'Dokumen & Template',
-                              href: masterData.documentTypes.index(),
-                              icon: FileStack,
-                          },
-                          {
-                              // Lembar penilai dan aspek yang dinilainya,
-                              // dalam satu layar.
-                              title: 'Aspek & Lembar Penilai',
-                              href: masterData.assessmentForms.index(),
-                              icon: ClipboardList,
-                          },
-                      ],
-                  },
-              ]
-            : []),
-    ];
+    const cashCardItem = {
+        title: 'Cash Card',
+        href: cashCards.index(),
+        icon: CreditCard,
+    };
+
+    // The Manager UL and the pengusul UL work on cash cards only.
+    const groups: NavGroup[] = permissions.cashCardOnly
+        ? [{ title: 'Cash Card', items: [cashCardItem] }]
+        : buildGroups();
+
+    function buildGroups(): NavGroup[] {
+        return [
+            {
+                title: '',
+                items: [
+                    {
+                        // The Manager UP's dashboard is its monitoring room.
+                        title:
+                            auth.user.role === 'manager'
+                                ? 'Dashboard Manager'
+                                : 'Dashboard',
+                        href: dashboard(),
+                        icon: LayoutDashboard,
+                    },
+                ],
+            },
+            {
+                title: 'Pengadaan',
+                items: [
+                    // The PRK the proposers pick, kept by Anggaran.
+                    ...(menus['budget-plans']
+                        ? [
+                              {
+                                  title: 'Perencanaan Anggaran',
+                                  href: budgetPlans.index(),
+                                  icon: Wallet,
+                              },
+                          ]
+                        : []),
+                    ...(menus['coa-requests']
+                        ? [
+                              {
+                                  title:
+                                      permissions.manageCoaRequests &&
+                                      !permissions.requestCoa
+                                          ? 'Aktivasi COA'
+                                          : 'Request COA',
+                                  href: coaRequests.index(),
+                                  icon: Tag,
+                              },
+                          ]
+                        : []),
+                    // Keuangan fills in and processes the cash cards of the ULs.
+                    ...(permissions.cashCards ? [cashCardItem] : []),
+                    ...(permissions.createProcurement
+                        ? [
+                              {
+                                  title: permissions.proposeOnly
+                                      ? 'Usulkan Pekerjaan'
+                                      : 'Buat Perencanaan Pengadaan',
+                                  href: procurements.create(),
+                                  icon: FileSignature,
+                              },
+                          ]
+                        : []),
+                    ...(menus.proposals
+                        ? [
+                              {
+                                  title: 'Usulan Pekerjaan',
+                                  href: proposals.index(),
+                                  icon: Inbox,
+                                  matchNested: true,
+                              },
+                          ]
+                        : []),
+                    {
+                        title: 'Daftar Pengadaan',
+                        href: procurements.index(),
+                        icon: ClipboardList,
+                        matchNested: true,
+                    },
+                    {
+                        title: 'Dibatalkan & Dihapus',
+                        href: procurements.archived.index(),
+                        icon: ArchiveX,
+                    },
+                    ...(permissions.assignPic
+                        ? [
+                              {
+                                  title: 'Penunjukan PIC',
+                                  href: picAssignments.index(),
+                                  icon: UserSquare2,
+                              },
+                          ]
+                        : []),
+                    ...(menus.planning
+                        ? [
+                              {
+                                  title: 'Perencanaan',
+                                  href: planning.index(),
+                                  icon: CalendarClock,
+                              },
+                          ]
+                        : []),
+                    ...(menus.execution
+                        ? [
+                              {
+                                  title: 'Pelaksanaan',
+                                  href: execution.index(),
+                                  icon: Play,
+                              },
+                          ]
+                        : []),
+                    ...(menus.handover
+                        ? [
+                              {
+                                  title: 'Penyerahan',
+                                  href: handover.index(),
+                                  icon: PackageCheck,
+                              },
+                          ]
+                        : []),
+                    ...(menus.finance
+                        ? [
+                              {
+                                  title: 'Pembayaran',
+                                  href: finance.index(),
+                                  icon: Landmark,
+                              },
+                          ]
+                        : []),
+                    ...(menus.approvals
+                        ? [
+                              {
+                                  title: 'Approval',
+                                  href: approvals.index(),
+                                  icon: BadgeCheck,
+                              },
+                          ]
+                        : []),
+                    ...(menus.documents
+                        ? [
+                              {
+                                  title: 'Arsip Dokumen',
+                                  href: documents.index(),
+                                  icon: Archive,
+                              },
+                          ]
+                        : []),
+                    ...(permissions.manageVendorAssessments
+                        ? [
+                              {
+                                  title: 'Penilaian Penyedia',
+                                  href: vendorAssessments.index(),
+                                  icon: ClipboardCheck,
+                              },
+                          ]
+                        : []),
+                ],
+            },
+            {
+                title: 'Monitoring',
+                items: [
+                    ...(menus.monitoring
+                        ? [
+                              {
+                                  title: 'Monitoring Pengadaan',
+                                  href: monitoring.index(),
+                                  icon: Gauge,
+                              },
+                              {
+                                  title: 'Monitoring Amandemen',
+                                  href: monitoring.amendments(),
+                                  icon: FilePen,
+                              },
+                              {
+                                  title: 'Monitoring Delivery Order',
+                                  href: monitoring.deliveryOrders(),
+                                  icon: Truck,
+                              },
+                              {
+                                  title: 'Monitoring Kontrak',
+                                  href: monitoring.contracts(),
+                                  icon: FileSignature,
+                              },
+                          ]
+                        : []),
+                    ...(menus['public-monitoring']
+                        ? [
+                              {
+                                  title: 'Monitoring Publik',
+                                  href: publicMonitoring.planning(),
+                                  icon: MonitorPlay,
+                              },
+                          ]
+                        : []),
+                ],
+            },
+            ...(permissions.manageUsers
+                ? [
+                      {
+                          title: 'Administrasi',
+                          items: [
+                              {
+                                  title: 'Pengguna',
+                                  href: users.index(),
+                                  icon: UserCog,
+                              },
+                              {
+                                  title: 'Hak Akses',
+                                  href: accessRights.index(),
+                                  icon: KeyRound,
+                              },
+                              {
+                                  title: 'Mode Pemeliharaan',
+                                  href: maintenance.edit(),
+                                  icon: Wrench,
+                              },
+                          ],
+                      },
+                  ]
+                : []),
+            ...(permissions.manageMasterData
+                ? [
+                      {
+                          title: 'Data Master',
+                          items: [
+                              {
+                                  title: 'Pejabat Unit & Direksi',
+                                  href: masterData.unitManagers.index(),
+                                  icon: UserCheck,
+                              },
+                              {
+                                  title: 'Mitra',
+                                  href: masterData.partners.index(),
+                                  icon: Handshake,
+                              },
+                              {
+                                  title: 'Unit Tujuan',
+                                  href: masterData.targetUnits.index(),
+                                  icon: Building2,
+                              },
+                              {
+                                  title: 'Metode Pengadaan',
+                                  href: masterData.selectionMethods.index(),
+                                  icon: Workflow,
+                              },
+                              {
+                                  title: 'Sumber Anggaran',
+                                  href: masterData.budgetSources.index(),
+                                  icon: Wallet,
+                              },
+                              {
+                                  title: 'Segmen COA',
+                                  href: masterData.coaSegments.index(),
+                                  icon: Layers,
+                              },
+                              {
+                                  title: 'Jenis Kontrak',
+                                  href: masterData.contractTypes.index(),
+                                  icon: FileSignature,
+                              },
+                              {
+                                  title: 'Format No Kontrak',
+                                  href: masterData.contractNumberFormats.index(),
+                                  icon: Hash,
+                              },
+                              {
+                                  title: 'Status Progres',
+                                  href: masterData.progressStatuses.index(),
+                                  icon: Settings2,
+                              },
+                              {
+                                  title: 'Item Checklist',
+                                  href: masterData.checklistItems.index(),
+                                  icon: ListChecks,
+                              },
+                              {
+                                  // Jenis dokumen, templatenya, dan tahapan
+                                  // yang memintanya, dalam satu layar.
+                                  title: 'Dokumen & Template',
+                                  href: masterData.documentTypes.index(),
+                                  icon: FileStack,
+                              },
+                              {
+                                  // Lembar penilai dan aspek yang dinilainya,
+                                  // dalam satu layar.
+                                  title: 'Aspek & Lembar Penilai',
+                                  href: masterData.assessmentForms.index(),
+                                  icon: ClipboardList,
+                              },
+                          ],
+                      },
+                  ]
+                : []),
+        ];
+    }
 
     return (
         // Closed, it waits behind the "Portal Saya" tab.

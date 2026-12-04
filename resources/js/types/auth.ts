@@ -3,7 +3,14 @@ export type UserRole =
     | 'team_leader_pengadaan'
     | 'team_leader_icc'
     | 'pic_perencana'
-    | 'pic_pelaksana';
+    | 'pic_pelaksana'
+    | 'direksi_pekerjaan'
+    | 'pengusul'
+    | 'keuangan'
+    | 'anggaran'
+    | 'manager'
+    | 'manager_ul'
+    | 'pengusul_ul';
 
 export type User = {
     id: number;
@@ -32,6 +39,10 @@ export type AuthPermissions = {
     manageVendorAssessments: boolean;
     requestCoa?: boolean;
     manageCoaRequests?: boolean;
+    /** Opens the Cash Card menu. */
+    cashCards?: boolean;
+    /** Manager UL / pengusul UL: the Cash Card menu is all they get. */
+    cashCardOnly?: boolean;
     /** Which menus are visible, as set on the Hak Akses screen. */
     menus: {
         proposals: boolean;

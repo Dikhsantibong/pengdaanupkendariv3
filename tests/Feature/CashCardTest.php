@@ -1,0 +1,312 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\CashCardState;
+use App\Enums\UlGroup;
+use App\Enums\UserRole;
+use App\Models\BudgetPlan;
+use App\Models\CashCard;
+use App\Models\CoaRequest;
+use App\Models\User;
+use Database\Seeders\UserSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+/**
+ * Cash card: the pengusul UL raises it for its UL, its Manager UL approves
+ * it, the PIC Keuangan the Super Admin set for that UL gives it a PRK and a
+ * COA, and TL Keuangan processes it. The Manager UL and pengusul UL see
+ * nothing else of the application.
+ */
+class CashCardTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected User $admin;
+
+    protected User $manager;
+
+    protected User $proposer;
+
+    protected User $financeLead;
+
+    protected User $financeStaff;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->admin = User::factory()->administrator()->create();
+        $this->manager = User::factory()->managerUl(UlGroup::Kolaka)->create();
+        $this->proposer = User::factory()->pengusulUl($this->manager)->create();
+        $this->financeLead = User::factory()->role(UserRole::Keuangan)->create(['position' => 'TL Keuangan']);
+        $this->financeStaff = User::factory()->role(UserRole::Keuangan)->create(['team_leader_id' => $this->financeLead->id]);
+    }
+
+    public function test_a_card_goes_from_the_pengusul_through_the_manager_and_keuangan_to_tl_keuangan(): void
+    {
+        // The location is limited to the UL of the pengusul's Manager UL.
+        $this->actingAs($this->proposer)
+            ->post(route('cash-cards.store'), $this->card(['location' => 'PLTD Wua Wua'], submit: true))
+            ->assertSessionHasErrors('location');
+
+        $this->actingAs($this->proposer)
+            ->post(route('cash-cards.store'), $this->card(submit: true))
+            ->assertSessionHasNoErrors();
+
+        $card = CashCard::query()->sole();
+        $this->assertSame(CashCardState::MenungguManager, $card->state);
+        $this->assertSame(UlGroup::Kolaka, $card->ul_group);
+        $this->assertSame($this->manager->id, $card->manager_id);
+        $this->assertSame('CC/'.now()->format('Y').'/0001', $card->number);
+
+        // Another UL's manager may not decide it.
+        $otherManager = User::factory()->managerUl(UlGroup::BauBau)->create();
+        $this->actingAs($otherManager)->post(route('cash-cards.approve', $card))->assertForbidden();
+
+        // Without a PIC Keuangan set for the UL, it cannot move on.
+        $this->actingAs($this->manager)
+            ->post(route('cash-cards.approve', $card))
+            ->assertSessionHasErrors('note');
+
+        // Only the Super Admin sets the PIC Keuangan, and only a Keuangan user.
+        $this->actingAs($this->financeStaff)
+            ->put(route('cash-cards.settings'), ['pics' => [UlGroup::Kolaka->value => $this->financeStaff->id]])
+            ->assertForbidden();
+        $this->actingAs($this->admin)
+            ->put(route('cash-cards.settings'), ['pics' => [UlGroup::Kolaka->value => $this->proposer->id]])
+            ->assertSessionHasErrors('pics.'.UlGroup::Kolaka->value);
+        $this->actingAs($this->admin)
+            ->put(route('cash-cards.settings'), ['pics' => [UlGroup::Kolaka->value => $this->financeStaff->id]])
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($this->manager)
+            ->post(route('cash-cards.approve', $card), ['note' => 'Lanjut'])
+            ->assertSessionHasNoErrors();
+
+        $card->refresh();
+        $this->assertSame(CashCardState::DiKeuangan, $card->state);
+        $this->assertSame($this->financeStaff->id, $card->finance_pic_id);
+
+        // The PIC Keuangan picks a PRK and an active COA; their descriptions follow.
+        $plan = BudgetPlan::factory()->create(['prk_induk' => '2026.KD.1.01.001', 'prk_induk_description' => 'Pemeliharaan PLTD']);
+        $coa = CoaRequest::factory()->active()->create(['description' => 'Belanja jasa pemeliharaan']);
+
+        $this->actingAs($this->financeLead)
+            ->put(route('cash-cards.finance', $card), ['prk_number' => $plan->prk_induk, 'coa_code' => $coa->coa_code, 'submit' => true])
+            ->assertForbidden();
+        $this->actingAs($this->financeStaff)
+            ->put(route('cash-cards.finance', $card), ['prk_number' => 'TIDAK-ADA', 'coa_code' => $coa->coa_code, 'submit' => true])
+            ->assertSessionHasErrors('prk_number');
+        $this->actingAs($this->financeStaff)
+            ->put(route('cash-cards.finance', $card), ['prk_number' => $plan->prk_induk, 'coa_code' => $coa->coa_code, 'submit' => true])
+            ->assertSessionHasNoErrors();
+
+        $card->refresh();
+        $this->assertSame(CashCardState::MenungguTlKeuangan, $card->state);
+        $this->assertSame($plan->description(), $card->prk_description);
+        $this->assertSame('Belanja jasa pemeliharaan', $card->coa_description);
+
+        // TL Keuangan, above the PIC, hands it back with a note ...
+        $this->actingAs($this->financeStaff)->post(route('cash-cards.process', $card))->assertForbidden();
+        $this->actingAs($this->financeLead)
+            ->post(route('cash-cards.return-finance', $card), ['note' => ''])
+            ->assertSessionHasErrors('note');
+        $this->actingAs($this->financeLead)
+            ->post(route('cash-cards.return-finance', $card), ['note' => 'COA salah'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame(CashCardState::DiKeuangan, $card->refresh()->state);
+        $this->assertSame('COA salah', $card->finance_return_note);
+
+        // ... the PIC submits it again, and TL Keuangan processes it: the end.
+        $this->actingAs($this->financeStaff)
+            ->put(route('cash-cards.finance', $card), ['prk_number' => $plan->prk_induk, 'coa_code' => $coa->coa_code, 'submit' => true])
+            ->assertSessionHasNoErrors();
+        $this->actingAs($this->financeLead)
+            ->get(route('cash-cards.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('cash-cards/index')
+                ->where('counts.awaiting', 1)
+                ->where('cards.data.0.can.process', true));
+        $this->actingAs($this->financeLead)
+            ->post(route('cash-cards.process', $card))
+            ->assertSessionHasNoErrors();
+
+        $card->refresh();
+        $this->assertSame(CashCardState::Selesai, $card->state);
+        $this->assertSame($this->financeLead->id, $card->processed_by);
+        $this->assertNull($card->finance_return_note);
+    }
+
+    public function test_the_manager_returns_a_card_and_the_pengusul_corrects_and_resubmits_it(): void
+    {
+        $this->actingAs($this->proposer)->post(route('cash-cards.store'), $this->card());
+        $card = CashCard::query()->sole();
+        $this->assertSame(CashCardState::Draft, $card->state);
+        $this->assertNull($card->number);
+
+        // A draft stays with its pengusul.
+        $this->actingAs($this->manager)
+            ->get(route('cash-cards.index', ['view' => 'all']))
+            ->assertInertia(fn (Assert $page) => $page->where('counts.all', 0));
+
+        $this->actingAs($this->proposer)
+            ->put(route('cash-cards.update', $card), $this->card(['title' => 'Ganti oli'], submit: true))
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($this->manager)
+            ->post(route('cash-cards.return', $card), ['note' => ''])
+            ->assertSessionHasErrors('note');
+        $this->actingAs($this->manager)
+            ->post(route('cash-cards.return', $card), ['note' => 'Volume kurang jelas'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame(CashCardState::Dikembalikan, $card->refresh()->state);
+
+        $this->actingAs($this->proposer)
+            ->put(route('cash-cards.update', $card), $this->card(['volume' => 4], submit: true))
+            ->assertSessionHasNoErrors();
+        $card->refresh();
+        $this->assertSame(CashCardState::MenungguManager, $card->state);
+        $this->assertSame('CC/'.now()->format('Y').'/0001', $card->number);
+
+        // Waiting on the manager, it is no longer the pengusul's to change or delete.
+        $this->actingAs($this->proposer)
+            ->put(route('cash-cards.update', $card), $this->card())
+            ->assertForbidden();
+        $this->actingAs($this->proposer)
+            ->delete(route('cash-cards.destroy', $card))
+            ->assertForbidden();
+    }
+
+    public function test_each_user_sees_only_the_cards_of_their_part(): void
+    {
+        $other = User::factory()->pengusulUl($this->manager)->create();
+        $otherUl = User::factory()->managerUl(UlGroup::Poasia)->create();
+
+        CashCard::factory()->create(['proposed_by' => $this->proposer->id, 'ul_group' => UlGroup::Kolaka, 'manager_id' => $this->manager->id, 'state' => CashCardState::MenungguManager]);
+        CashCard::factory()->create(['proposed_by' => $other->id, 'ul_group' => UlGroup::Kolaka, 'manager_id' => $this->manager->id, 'state' => CashCardState::MenungguManager]);
+
+        $this->actingAs($this->proposer)
+            ->get(route('cash-cards.index', ['view' => 'all']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('counts.all', 1)
+                ->where('locations', UlGroup::Kolaka->locations())
+                ->where('canCreate', true));
+        $this->actingAs($this->manager)
+            ->get(route('cash-cards.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('counts.awaiting', 2)
+                ->where('canCreate', false)
+                ->where('cards.data.0.can.decide', true));
+        $this->actingAs($otherUl)
+            ->get(route('cash-cards.index', ['view' => 'all']))
+            ->assertInertia(fn (Assert $page) => $page->where('counts.all', 0));
+        $this->actingAs($this->admin)
+            ->get(route('cash-cards.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('counts.all', 2)
+                ->has('settings.groups', 4));
+
+        // A role outside the flow does not open the menu.
+        $this->actingAs(User::factory()->planner()->create())
+            ->get(route('cash-cards.index'))
+            ->assertForbidden();
+    }
+
+    public function test_the_manager_ul_and_pengusul_ul_only_reach_the_cash_card_menu(): void
+    {
+        foreach ([$this->manager, $this->proposer] as $user) {
+            $this->actingAs($user)->get(route('dashboard'))->assertRedirect(route('cash-cards.index'));
+            $this->actingAs($user)
+                ->get(route('cash-cards.index'))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('auth.permissions.cashCardOnly', true)
+                    ->where('auth.permissions.cashCards', true));
+            $this->actingAs($user)->get(route('profile.edit'))->assertOk();
+
+            foreach (['procurements.index', 'proposals.index', 'approvals.index', 'monitoring.index', 'coa-requests.index'] as $page) {
+                $this->actingAs($user)->get(route($page))->assertForbidden();
+            }
+        }
+
+        // Others keep their own dashboard, and Keuangan gets the menu too.
+        $this->actingAs($this->financeStaff)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('auth.permissions.cashCardOnly', false)
+                ->where('auth.permissions.cashCards', true));
+    }
+
+    public function test_the_administrator_creates_manager_ul_and_pengusul_ul_accounts(): void
+    {
+        $account = fn (array $attributes): array => [
+            'name' => 'Akun UL',
+            'email' => fake()->unique()->safeEmail(),
+            'position' => null,
+            'is_active' => true,
+            'password' => 'password-kuat-123',
+            'password_confirmation' => 'password-kuat-123',
+            ...$attributes,
+        ];
+
+        // A Manager UL leads one UL.
+        $this->actingAs($this->admin)
+            ->post(route('users.store'), $account(['role' => UserRole::ManagerUl->value]))
+            ->assertSessionHasErrors('ul_group');
+        $this->actingAs($this->admin)
+            ->post(route('users.store'), $account(['email' => 'mgr.wuawua@upkendari.test', 'role' => UserRole::ManagerUl->value, 'ul_group' => UlGroup::WuaWua->value]))
+            ->assertSessionHasNoErrors();
+        $manager = User::query()->where('email', 'mgr.wuawua@upkendari.test')->sole();
+        $this->assertSame(UlGroup::WuaWua, $manager->ul_group);
+
+        // A pengusul UL sits under a Manager UL.
+        $this->actingAs($this->admin)
+            ->post(route('users.store'), $account(['role' => UserRole::PengusulUl->value]))
+            ->assertSessionHasErrors('team_leader_id');
+        $this->actingAs($this->admin)
+            ->post(route('users.store'), $account(['role' => UserRole::PengusulUl->value, 'team_leader_id' => $this->financeLead->id]))
+            ->assertSessionHasErrors('team_leader_id');
+        $this->actingAs($this->admin)
+            ->post(route('users.store'), $account(['email' => 'staf.wuawua@upkendari.test', 'role' => UserRole::PengusulUl->value, 'team_leader_id' => $manager->id, 'ul_group' => UlGroup::BauBau->value]))
+            ->assertSessionHasNoErrors();
+
+        $proposer = User::query()->where('email', 'staf.wuawua@upkendari.test')->sole();
+        // Only a Manager UL keeps a UL; the pengusul follows its manager's.
+        $this->assertNull($proposer->ul_group);
+        $this->assertSame(UlGroup::WuaWua, $proposer->cashCardGroup());
+    }
+
+    public function test_the_seeder_creates_the_four_manager_ul_accounts(): void
+    {
+        $this->seed(UserSeeder::class);
+
+        $this->assertSame(
+            [UlGroup::BauBau, UlGroup::Kolaka, UlGroup::Poasia, UlGroup::WuaWua],
+            User::query()->where('email', 'like', 'manager.ul.%')->orderBy('ul_group')->get()->pluck('ul_group')->all(),
+        );
+        $this->assertSame(4, User::query()->where('role', UserRole::ManagerUl->value)->where('email', 'like', 'manager.ul.%')->count());
+    }
+
+    /**
+     * A cash card's fields, at a plant of the Kolaka UL.
+     *
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    protected function card(array $overrides = [], bool $submit = false): array
+    {
+        return [
+            'title' => 'Pembelian filter oli',
+            'location' => 'PLTM Mikuasi',
+            'value' => 12_500_000,
+            'volume' => 5,
+            'unit_of_measure' => 'Unit',
+            'submit' => $submit,
+            ...$overrides,
+        ];
+    }
+}

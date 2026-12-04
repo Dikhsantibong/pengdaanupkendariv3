@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\UlGroup;
 use App\Enums\UserRole;
 use App\Models\User;
 use App\Models\WorkDirector;
@@ -58,6 +59,36 @@ class UserFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'role' => $role,
+        ]);
+    }
+
+    /**
+     * Indicate that the user is the Manager UP, who monitors every job.
+     */
+    public function manager(): static
+    {
+        return $this->role(UserRole::Manager);
+    }
+
+    /**
+     * Indicate that the user is the Manager UL of the given UL.
+     */
+    public function managerUl(UlGroup $group): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => UserRole::ManagerUl,
+            'ul_group' => $group,
+        ]);
+    }
+
+    /**
+     * Indicate that the user raises cash cards under the given Manager UL.
+     */
+    public function pengusulUl(User $manager): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => UserRole::PengusulUl,
+            'team_leader_id' => $manager->id,
         ]);
     }
 

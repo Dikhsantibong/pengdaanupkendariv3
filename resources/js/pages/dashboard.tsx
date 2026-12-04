@@ -286,7 +286,7 @@ function categoricalSlices(rows: Breakdown[]): RingSlice[] {
 /**
  * Every chart and list the profile shows, in order of importance.
  */
-function AnalyticsSections({
+export function AnalyticsSections({
     analytics,
     filters,
     filterOptions,

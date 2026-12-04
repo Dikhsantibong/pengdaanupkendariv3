@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Enums\UlGroup;
 use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -34,7 +35,9 @@ class UpdateUserRequest extends FormRequest
             'position' => ['nullable', 'string', 'max:255'],
             'work_director_id' => [Rule::requiredIf(fn (): bool => in_array($this->input('role'), [UserRole::Pengusul->value, UserRole::DireksiPekerjaan->value], true)), 'nullable', 'integer', Rule::exists('work_directors', 'id')],
             // Nobody approves their own proposals as their own team leader.
-            'team_leader_id' => ['nullable', 'integer', Rule::exists('users', 'id')->whereNull('deleted_at'), Rule::notIn([$user->id])],
+            'team_leader_id' => [Rule::requiredIf(fn (): bool => $this->input('role') === UserRole::PengusulUl->value), Rule::when($this->input('role') === UserRole::PengusulUl->value, [Rule::exists('users', 'id')->where('role', UserRole::ManagerUl->value)->whereNull('deleted_at')]), 'nullable', 'integer', Rule::exists('users', 'id')->whereNull('deleted_at'), Rule::notIn([$user->id])],
+            // A Manager UL leads one UL; a pengusul UL sits under a Manager UL.
+            'ul_group' => ['exclude_unless:role,'.UserRole::ManagerUl->value, 'required', Rule::enum(UlGroup::class)],
             'is_active' => ['required', 'boolean'],
             'password' => ['nullable', 'string', Password::default(), 'confirmed'],
         ];
@@ -54,6 +57,7 @@ class UpdateUserRequest extends FormRequest
             'position' => 'jabatan',
             'work_director_id' => 'bidang',
             'team_leader_id' => 'TL / atasan langsung',
+            'ul_group' => 'UL',
             'is_active' => 'status aktif',
             'password' => 'kata sandi',
         ];

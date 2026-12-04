@@ -4,6 +4,7 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Enums\Permission;
+use App\Enums\UlGroup;
 use App\Enums\UserRole;
 use App\Services\AccessRights;
 use Carbon\CarbonImmutable;
@@ -28,6 +29,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property UserRole $role
  * @property string|null $position
  * @property bool $is_active
+ * @property UlGroup|null $ul_group
  * @property CarbonImmutable|null $email_verified_at
  * @property string $password
  * @property string|null $two_factor_secret
@@ -44,7 +46,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property-read WorkDirector|null $workDirector
  * @property-read User|null $teamLeader
  */
-#[Fillable(['name', 'email', 'password', 'role', 'position', 'work_director_id', 'team_leader_id', 'is_active'])]
+#[Fillable(['name', 'email', 'password', 'role', 'position', 'work_director_id', 'team_leader_id', 'ul_group', 'is_active'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements PasskeyUser
 {
@@ -186,6 +188,19 @@ class User extends Authenticatable implements PasskeyUser
     }
 
     /**
+     * The UL whose cash cards the user works on: the one a Manager UL leads,
+     * or, for a pengusul UL, the one of the Manager UL above them.
+     */
+    public function cashCardGroup(): ?UlGroup
+    {
+        return match ($this->role) {
+            UserRole::ManagerUl => $this->ul_group,
+            UserRole::PengusulUl => $this->teamLeader?->role === UserRole::ManagerUl ? $this->teamLeader->ul_group : null,
+            default => null,
+        };
+    }
+
+    /**
      * Determine whether the user oversees every procurement.
      */
     public function isSupervisor(): bool
@@ -229,6 +244,7 @@ class User extends Authenticatable implements PasskeyUser
             'two_factor_confirmed_at' => 'datetime',
             'role' => UserRole::class,
             'is_active' => 'boolean',
+            'ul_group' => UlGroup::class,
         ];
     }
 }

@@ -211,6 +211,27 @@ Fitur berbasis peran tidak lagi terkunci di kode, tetapi diatur Administrator me
 
 - Staf/TL bidang. Hanya dapat mengusulkan pekerjaan untuk bidangnya sendiri, memantau status usulan, memperbaiki usulan yang dikembalikan, dan melihat pengadaan yang ia usulkan.
 
+#### Manager UP (`manager`)
+
+- **Baru:** peran khusus pemantauan untuk Manager UP Kendari. Bisa melihat **seluruh proses pengadaan** (usulan sampai pembayaran, yang berjalan maupun selesai), anggaran, amandemen, DO, pembayaran, dan request COA. Bisa membuka detail lengkap setiap pengadaan.
+- **Hanya lihat:** tidak bisa membuat, mengubah, menyetujui, menunjuk PIC, atau menghapus apa pun. Ia tidak termasuk *supervisor* (`isSupervisor()` = false); `UserRole::isMonitorOnly()` = true.
+- **Hak bawaan:** `procurement.view-all`, Menu Monitoring, Menu Laporan, Menu Arsip Dokumen, Menu Perencanaan Anggaran (lihat saja), dan Menu Monitoring Publik. Hak ini bisa diubah Administrator di Hak Akses. Hak bawaan diberikan oleh migrasi `2026_12_04_010829_grant_the_manager_up_role_its_monitoring_rights`.
+- **Akun:** dibuat Administrator lewat menu **Pengguna** dengan peran *Manager UP*. Akun uji dari seeder: `manager.up@upkendari.test`.
+- **Dashboard sendiri:** lihat *Dashboard Manager UP* di bagian Dashboard.
+
+#### Manager UL (`manager_ul`)
+
+- **Baru:** Manager Unit Layanan (UL). Ada 4 akun, satu per UL: ULPLTD Wua Wua, ULPLTD Poasia, ULPLTD Kolaka, ULPLTD Bau Bau. UL yang dipimpin disimpan di kolom `users.ul_group` dan dipilih Administrator saat membuat akun (*UL yang Dipimpin*).
+- **Tugas:** memantau dan menyetujui/mengembalikan **Cash Card** yang diajukan pengusul di bawahnya. Ia juga bisa melihat seluruh cash card UL-nya (kecuali draft).
+- **Akses dibatasi:** untuk sementara **hanya fitur Cash Card** (lihat Bab 8 → *Cash Card UL*). `/dashboard` diarahkan ke `/cash-card`; menu lain menghasilkan 403.
+- **Akun uji dari seeder:** `manager.ul.wuawua@upkendari.test`, `manager.ul.poasia@upkendari.test`, `manager.ul.kolaka@upkendari.test`, `manager.ul.baubau@upkendari.test`.
+
+#### Pengusul Cash Card UL (`pengusul_ul`)
+
+- **Baru:** akun pengusul di bawah Manager UL. Kolom **TL / atasan langsung** wajib diisi dengan salah satu Manager UL. UL pengusul mengikuti UL Manager UL-nya.
+- **Tugas:** membuat, menyimpan draft, mengubah, dan mengajukan Cash Card. Pilihan Unit/Central dibatasi sesuai kelompok UL-nya.
+- **Akses dibatasi:** hanya fitur Cash Card, sama seperti Manager UL.
+
 ### Pindah Akun (Administrator)
 
 Tombol **Pindah Akun** di sudut kanan atas header, hanya untuk Administrator. Administrator memilih pengguna dari daftar yang bisa dicari, lalu bekerja sebagai pengguna itu tanpa kata sandinya. Selama mode ini, header menampilkan penanda "Mode Pindah Akun oleh …" dan tombol **Kembali ke Administrator**.
@@ -1516,6 +1537,62 @@ Setiap peran punya dashboard sendiri yang hanya menampilkan data yang berkaitan 
 - **Sumber angka:** semua angka diambil dari pengadaan yang boleh dilihat pengguna (`visibleTo`). Rincian manajemen (per direksi, unit, metode, anggaran, PIC) hanya dihitung dan dikirim untuk profil manajemen.
 - **Dashboard manajemen** tetap seperti sebelumnya, ditambah diagram Posisi Pengadaan.
 
+#### Cash Card UL
+
+Menu **Cash Card** (`/cash-card`, halaman `cash-cards/index`) untuk pengajuan cash card dari Unit Layanan.
+
+- **Isian pengusul:** Judul Pekerjaan, Unit / Central, Nilai (Rp), Volume, Satuan.
+- **Pilihan Unit / Central per UL** (`App\Enums\UlGroup`). Selalu ada pilihan *Central*, ditambah unit UL tersebut:
+  - ULPLTD Wua Wua: PLTD Wua Wua, PLTD Langara
+  - ULPLTD Poasia: PLTD Poasia
+  - ULPLTD Kolaka: PLTD/G Kolaka, PLTD Lanipa Nipa, PLTM Mikuasi, PLTM Sabilambo
+  - ULPLTD Bau Bau: PLTD Bau Bau, PLTD Pasarwajo, PLTD Rongi, PLTD Ereke, PLTD Raha, PLTD Wangi Wangi
+- **Alur** (`App\Enums\CashCardState`):
+  1. **Draft** → Pengusul UL mengajukan. Nomor dibuat otomatis `CC/{tahun}/{0001}`. Status: *Menunggu Manager UL*.
+  2. **Manager UL** (TL pengusul) menyetujui, atau mengembalikan dengan catatan wajib (status *Dikembalikan*, bisa diperbaiki lalu diajukan ulang).
+  3. Setelah disetujui, cash card masuk ke **PIC Keuangan** yang ditetapkan Administrator untuk UL tersebut. Status: *Di Staf Keuangan*.
+  4. **Staf Keuangan (PIC)** mengisi **Nomor PRK** dari Perencanaan Anggaran (deskripsi PRK tampil), dan **COA** dari COA aktif (deskripsi, ringkasan, dan bidang tampil). Ia bisa menyimpan dulu, lalu **Ajukan ke TL Keuangan**.
+  5. **TL Keuangan** (TL dari PIC Keuangan) menekan **Proses Selesai**, yang menjadi titik akhir (*Selesai*), atau mengembalikan ke staf keuangan dengan catatan.
+- **Pengaturan PIC Keuangan:** panel khusus Administrator di halaman Cash Card. Ada satu PIC (akun berperan Keuangan) per UL, disimpan di `AppSetting` (`App\Support\CashCardSettings`). Jika PIC diganti, cash card UL itu yang sedang di staf keuangan ikut pindah ke PIC baru. Manager UL tidak bisa menyetujui sebelum PIC UL-nya ditetapkan.
+- **Visibilitas:**
+  - Administrator: semua.
+  - Pengusul: miliknya sendiri.
+  - Manager UL: cash card UL-nya.
+  - PIC Keuangan: yang ditugaskan kepadanya.
+  - TL Keuangan: milik staf yang ia pimpin.
+- **Tab:** *Perlu Tindakan* dan *Semua*, dengan pencarian dan filter status. Detail menampilkan riwayat setiap langkah.
+- **Hak akses:** `App\Policies\CashCardPolicy`. Pembatasan peran khusus cash card ada di middleware `ConfineCashCardRoles`. Menu Cash Card juga muncul di sidebar grup Pengadaan untuk Administrator dan Keuangan.
+- **Rute** (`routes/cash-card.php`, nama `cash-cards.*`): `index`, `store`, `update`, `destroy`, `approve` (`setujui`), `return` (`kembalikan`), `finance` (`keuangan`), `process` (`proses`), `return-finance` (`kembalikan-keuangan`), `settings` (`pengaturan`).
+
+#### Dashboard Manager UP (layout khusus)
+
+Akun berperan **Manager UP** membuka `/dashboard` dan mendapat halaman `manager/dashboard`, bukan dashboard manajemen biasa. Datanya dari `App\Support\ManagerOverview` dan analitik bersama. Semua angka dihitung dari **seluruh** pengadaan. Menu sidebar bernama **Dashboard Manager**.
+
+- **Header (banner navy):** sapaan, label *Mode pantau*, dan 4 angka utama: Total Pengadaan, Berjalan (+ pending), Selesai (+ % dari total), Nilai Kontrak (+ total HPE).
+- **Tab Ringkasan:**
+  - **Alur Proses Pengadaan:** 11 tahap berurutan beserta jumlah pekerjaannya saat ini:
+    1. Usulan menunggu TL
+    2. Usulan menunggu Asman
+    3. Usulan dikembalikan
+    4. Menunggu PIC Perencana
+    5. Perencanaan berjalan
+    6. Perencanaan menunggu TL ICC
+    7. Pelaksanaan berjalan
+    8. Pelaksanaan menunggu TL Pengadaan
+    9. Penyerahan menunggu persetujuan
+    10. Pembayaran menunggu TL/Asman
+    11. Selesai
+  - **Amandemen & DO:** jumlah di tahap Approval, Proses (Rendan/Laksdan), Siap terbit, dan Terbit.
+  - **Pembayaran:** disiapkan Keuangan, menunggu TL, menunggu Asman, dikembalikan, serta jumlah dan nilai yang lunas.
+  - **Request COA:** draft, menunggu aktivasi, dan aktif.
+  - **Lewat Target Selesai:** pekerjaan berjalan yang melewati target, dengan tautan ke detailnya.
+  - **Aktivitas Terakhir:** 12 aktivitas terbaru dari semua pengadaan.
+- **Tab Seluruh Pengadaan:** filter dashboard (periode, direksi, unit, PIC, metode, status), KPI, alur tahapan, tabel seluruh pengadaan dengan pencarian, dan grafik analitik. Setiap baris membuka detail pengadaan.
+- **Tab Anggaran:** jumlah baris PRK, nilai rencana, nilai PO, realisasi (+ % serapan), PRK yang belum diusulkan, rincian per jenis anggaran, dan rincian per bidang (rencana, HPE, realisasi).
+- **Tab Per Bidang:** jumlah pekerjaan, berjalan, selesai, % progres, nilai HPE, dan nilai kontrak per bidang. Klik satu bidang membuka tab Seluruh Pengadaan yang sudah tersaring ke bidang tersebut.
+- Panel tab tetap terpasang (hanya disembunyikan), sehingga filter dan tabel tidak hilang saat berpindah tab.
+- **Tes:** `tests/Feature/ManagerDashboardTest.php` (hak bawaan, dashboard khusus, perhitungan angka, akses lihat tanpa aksi, pembuatan akun oleh Administrator).
+
 #### Dashboard Manajemen
 
 Menampilkan informasi:
@@ -1948,6 +2025,8 @@ Administrator dapat menutup aplikasi sementara saat pemeliharaan, lewat menu **A
 - **Menjalankan:** `php artisan db:seed --class=DemoProcurementSeeder`, setelah `php artisan migrate --seed`. Test: `DemoProcurementSeederTest`.
 
 ### Presentasi Alur Aplikasi
+
+> **Versi terbaru (3 Desember 2026):** `presentasi/SIM-SCM-UP-Kendari.pptx` (dapat diedit) dan `presentasi/SIM-SCM-UP-Kendari.pdf`, 15 slide 16:9, latar korporat-teknologi navy. Pembuka menyebut **Aplikasi SCM (Supply Chain Management) UP Kendari** dengan logo SIM-SCM (`app-logo-clean.png`, `app-logo-mark.png`), logo PLN (`logo.png`), dan logo vendor pelaksana (`vendor.png`) di setiap slide. Isi: Cover, Apa itu SIM-SCM, Peta alur end-to-end (6 langkah + status progres + 4 proses pendukung), Peran, Tahap 1 Usulan, Tahap 2 Perencanaan, Tahap 3 Pelaksanaan SPK/PJ (12 langkah), SPK/PJ vs SPPL, Tahap 4–5 Penyerahan & Pembayaran, Alur seragam Amandemen & DO (7 langkah), Request & Aktivasi COA, Dokumen, Monitoring & Penilaian Penyedia, Data Master & Hak Akses, Penutup. Disusun dengan layout (master) dan tema bernama sehingga warna/huruf dapat diubah di PowerPoint; tiap slide memiliki catatan pembicara. Versi lama (`Sistem-Pengadaan-Kendari.*`) tetap disimpan.
 
 - **Berkas:** `presentasi/Sistem-Pengadaan-Kendari.pptx` (dapat diedit) dan `presentasi/Sistem-Pengadaan-Kendari.pdf` (distribusi), 13 slide 16:9.
 - **Isi:** Cover, Gambaran Umum, Alur Utama (5 tahap), Aktor & Tanggung Jawab, Usulan, Perencanaan, Pelaksanaan, Percabangan SPK/PJ vs SPPL, Penyerahan, Pembayaran, Amandemen dan DO (proses pendukung, bukan tahap 6–7), Ringkasan.
@@ -3434,3 +3513,21 @@ DO dan amandemen kini berjalan dengan alur yang **sama**:
 - **Migrasi:** `2026_11_28_144617_align_the_do_and_amendment_flows`.
 - **Test:** `RequestFlowTest` (baru), `AmendmentTest`, `DeliveryOrderTest`, `ApprovalQueueTest`, `AmendmentPicTest`, `AmendmentDeleteTest`.
 
+
+### Akun & Dashboard Manager UP (4 Desember 2026)
+
+- **Peran baru Manager UP** (`manager`): hanya memantau seluruh proses pengadaan, tanpa aksi apa pun. Rincian ada di Bab 3 → *Manager UP* dan Bab 8 → *Dashboard Manager UP*.
+- **Layout khusus:** halaman `resources/js/pages/manager/dashboard.tsx` berisi banner navy, tab Ringkasan, Seluruh Pengadaan, Anggaran, dan Per Bidang. Datanya dari `App\Support\ManagerOverview`.
+- **Hak bawaan:** lihat seluruh pengadaan, serta menu Monitoring, Laporan, Arsip Dokumen, Perencanaan Anggaran, dan Monitoring Publik. Menu kerja (Perencanaan, Pelaksanaan, Approval, Penunjukan PIC) dan seluruh aksi tetap tertutup.
+- **Akun:** Administrator membuat akun lewat **Pengguna** dengan peran *Manager UP*. Seeder menambah akun uji `manager.up@upkendari.test`.
+- **Migrasi:** `2026_12_04_010829_grant_the_manager_up_role_its_monitoring_rights`.
+- **Test:** `ManagerDashboardTest` (baru).
+
+### Cash Card & Akun Manager UL (4 Desember 2026)
+
+- **Peran baru:** *Manager UL* (`manager_ul`, 4 akun, satu per UL) dan *Pengusul Cash Card (UL)* (`pengusul_ul`, di bawah Manager UL). Keduanya hanya bisa membuka fitur Cash Card. Rincian ada di Bab 3.
+- **Fitur Cash Card:** alur Pengusul → Manager UL → PIC Keuangan (isi PRK + COA) → TL Keuangan (selesai). Rincian ada di Bab 8 → *Cash Card UL*.
+- **Pengguna:** form pengguna menampilkan pilihan *UL yang Dipimpin* untuk Manager UL. Untuk Pengusul UL, TL wajib berupa Manager UL.
+- **Seeder:** `UserSeeder` menambah 4 akun Manager UL `manager.ul.*@upkendari.test`.
+- **Migrasi:** `2026_12_04_014514_create_cash_cards_table` (tabel `cash_cards` + kolom `users.ul_group`).
+- **Test:** `CashCardTest` (baru).
