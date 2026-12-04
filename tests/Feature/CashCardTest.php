@@ -291,6 +291,26 @@ class CashCardTest extends TestCase
         $this->assertSame(4, User::query()->where('role', UserRole::ManagerUl->value)->where('email', 'like', 'manager.ul.%')->count());
     }
 
+    public function test_the_seeder_creates_a_pengusul_cash_card_under_each_manager_ul(): void
+    {
+        $this->seed(UserSeeder::class);
+        // Seeding twice keeps the accounts and their manager in place.
+        $this->seed(UserSeeder::class);
+
+        $proposers = User::query()->where('email', 'like', 'pengusul.ul.%')->with('teamLeader')->get()->keyBy('email');
+
+        $this->assertCount(4, $proposers);
+
+        foreach (['wuawua' => UlGroup::WuaWua, 'poasia' => UlGroup::Poasia, 'kolaka' => UlGroup::Kolaka, 'baubau' => UlGroup::BauBau] as $slug => $group) {
+            $proposer = $proposers["pengusul.ul.{$slug}@upkendari.test"];
+
+            $this->assertSame(UserRole::PengusulUl, $proposer->role);
+            $this->assertSame("manager.ul.{$slug}@upkendari.test", $proposer->teamLeader?->email);
+            $this->assertSame($group, $proposer->cashCardGroup());
+            $this->assertTrue($proposer->can('create', CashCard::class));
+        }
+    }
+
     /**
      * A cash card's fields, at a plant of the Kolaka UL.
      *

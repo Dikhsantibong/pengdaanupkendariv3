@@ -231,6 +231,7 @@ Fitur berbasis peran tidak lagi terkunci di kode, tetapi diatur Administrator me
 - **Baru:** akun pengusul di bawah Manager UL. Kolom **TL / atasan langsung** wajib diisi dengan salah satu Manager UL. UL pengusul mengikuti UL Manager UL-nya.
 - **Tugas:** membuat, menyimpan draft, mengubah, dan mengajukan Cash Card. Pilihan Unit/Central dibatasi sesuai kelompok UL-nya.
 - **Akses dibatasi:** hanya fitur Cash Card, sama seperti Manager UL.
+- **Akun uji dari seeder** (satu per UL, TL = Manager UL-nya): `pengusul.ul.wuawua@upkendari.test`, `pengusul.ul.poasia@upkendari.test`, `pengusul.ul.kolaka@upkendari.test`, `pengusul.ul.baubau@upkendari.test`.
 
 ### Pindah Akun (Administrator)
 
@@ -3531,3 +3532,8 @@ DO dan amandemen kini berjalan dengan alur yang **sama**:
 - **Seeder:** `UserSeeder` menambah 4 akun Manager UL `manager.ul.*@upkendari.test`.
 - **Migrasi:** `2026_12_04_014514_create_cash_cards_table` (tabel `cash_cards` + kolom `users.ul_group`).
 - **Test:** `CashCardTest` (baru).
+
+### Akun Pengusul Cash Card per UL (4 Desember 2026)
+
+- `UserSeeder` menambah 4 akun *Pengusul Cash Card (UL)*, satu di bawah setiap Manager UL: `pengusul.ul.{wuawua,poasia,kolaka,baubau}@upkendari.test`. Kolom TL langsung terisi Manager UL yang sesuai, sehingga pilihan Unit / Central mengikuti UL tersebut. Kata sandi akun lama tidak diubah saat seeder dijalankan ulang.
+- **Test:** `CashCardTest::test_the_seeder_creates_a_pengusul_cash_card_under_each_manager_ul`.

@@ -16,12 +16,13 @@ class UserSeeder extends Seeder
     use WithoutModelEvents;
 
     /**
-     * Seed the administrator, TL Perencanaan and PIC accounts listed in the spec.
+     * Seed the administrator, manager, cash card and PIC accounts listed in the spec.
      *
      * The login address is stated rather than derived from the name, so that
-     * renaming an account never orphans the credentials behind it.
+     * renaming an account never orphans the credentials behind it. A pengusul
+     * cash card account follows its Manager UL, so it is listed after it.
      *
-     * @var array<int, array{email: string, name: string, role: UserRole, position: string, ul_group?: UlGroup}>
+     * @var array<int, array{email: string, name: string, role: UserRole, position: string, ul_group?: UlGroup, team_leader_email?: string}>
      */
     protected const ACCOUNTS = [
         [
@@ -63,6 +64,34 @@ class UserSeeder extends Seeder
             'role' => UserRole::ManagerUl,
             'position' => 'Manager UL',
             'ul_group' => UlGroup::BauBau,
+        ],
+        [
+            'email' => 'pengusul.ul.wuawua@upkendari.test',
+            'name' => 'Pengusul ULPLTD Wua Wua',
+            'role' => UserRole::PengusulUl,
+            'position' => 'Pengusul Cash Card',
+            'team_leader_email' => 'manager.ul.wuawua@upkendari.test',
+        ],
+        [
+            'email' => 'pengusul.ul.poasia@upkendari.test',
+            'name' => 'Pengusul ULPLTD Poasia',
+            'role' => UserRole::PengusulUl,
+            'position' => 'Pengusul Cash Card',
+            'team_leader_email' => 'manager.ul.poasia@upkendari.test',
+        ],
+        [
+            'email' => 'pengusul.ul.kolaka@upkendari.test',
+            'name' => 'Pengusul ULPLTD Kolaka',
+            'role' => UserRole::PengusulUl,
+            'position' => 'Pengusul Cash Card',
+            'team_leader_email' => 'manager.ul.kolaka@upkendari.test',
+        ],
+        [
+            'email' => 'pengusul.ul.baubau@upkendari.test',
+            'name' => 'Pengusul ULPLTD Bau Bau',
+            'role' => UserRole::PengusulUl,
+            'position' => 'Pengusul Cash Card',
+            'team_leader_email' => 'manager.ul.baubau@upkendari.test',
         ],
         [
             'email' => 'himatullah@upkendari.test',
@@ -123,6 +152,10 @@ class UserSeeder extends Seeder
                 'ul_group' => $account['ul_group'] ?? null,
                 'is_active' => true,
             ]);
+
+            if (isset($account['team_leader_email'])) {
+                $user->team_leader_id = User::query()->where('email', $account['team_leader_email'])->value('id');
+            }
 
             if (! $user->exists) {
                 $user->password = Hash::make('password');
