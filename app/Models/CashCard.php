@@ -24,6 +24,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $title
  * @property UlGroup $ul_group
  * @property string $location
+ * @property int|null $period_year
+ * @property int|null $period_month
  * @property string $value
  * @property string|null $volume Null when the card has a Rincian Pekerjaan.
  * @property string|null $unit_of_measure Null when the card has a Rincian Pekerjaan.
@@ -54,7 +56,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property-read User|null $processor
  * @property-read Collection<int, CashCardItem> $items
  */
-#[Fillable(['title', 'location', 'value', 'volume', 'unit_of_measure'])]
+#[Fillable(['title', 'location', 'period_year', 'period_month', 'value', 'volume', 'unit_of_measure'])]
 class CashCard extends Model
 {
     /** @use HasFactory<CashCardFactory> */
@@ -138,6 +140,32 @@ class CashCard extends Model
     }
 
     /**
+     * The period it is for, as "Desember 2026"; null for a card raised
+     * before periods were asked.
+     */
+    public function periodLabel(): ?string
+    {
+        if ($this->period_year === null || $this->period_month === null) {
+            return null;
+        }
+
+        return CarbonImmutable::create($this->period_year, $this->period_month, 1)?->translatedFormat('F Y');
+    }
+
+    /**
+     * The years a cash card's period can be picked from: last year to next
+     * year.
+     *
+     * @return list<int>
+     */
+    public static function periodYears(): array
+    {
+        $year = (int) now()->format('Y');
+
+        return range($year - 1, $year + 1);
+    }
+
+    /**
      * The TL Keuangan who processes it: the team leader of its PIC
      * Keuangan, or the PIC itself when it leads no one above it.
      */
@@ -188,6 +216,8 @@ class CashCard extends Model
         return [
             'ul_group' => UlGroup::class,
             'state' => CashCardState::class,
+            'period_year' => 'integer',
+            'period_month' => 'integer',
             'value' => 'decimal:2',
             'volume' => 'decimal:2',
             'submitted_at' => 'datetime',

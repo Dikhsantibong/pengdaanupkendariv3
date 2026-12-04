@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['auth', 'verified'])->prefix('cash-card')->name('cash-cards.')->group(function () {
     Route::get('/', [CashCardController::class, 'index'])->name('index');
     Route::post('/', [CashCardController::class, 'store'])->name('store');
+    Route::get('excel', [CashCardController::class, 'export'])->name('export');
     Route::put('pengaturan', [CashCardController::class, 'settings'])->name('settings');
 
     Route::whereNumber('cashCard')->group(function () {

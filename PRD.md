@@ -1542,7 +1542,7 @@ Setiap peran punya dashboard sendiri yang hanya menampilkan data yang berkaitan 
 
 Menu **Cash Card** (`/cash-card`, halaman `cash-cards/index`) untuk pengajuan cash card dari Unit Layanan.
 
-- **Isian pengusul:** Judul Pekerjaan, Unit / Central, lalu salah satu dari dua cara:
+- **Isian pengusul:** Judul Pekerjaan, Unit / Central, **Periode** (Tahun dan Bulan, wajib; bawaan bulan berjalan, pilihan tahun dari tahun lalu sampai tahun depan, disimpan di `period_year` / `period_month`), lalu salah satu dari dua cara:
   - **Tanpa rincian** (bawaan): Nilai, Volume, dan Satuan diisi langsung.
   - **Dengan Rincian Pekerjaan** (opsional, hanya untuk pekerjaan yang memiliki rincian): tabel baru muncul setelah tombol **Tambah Rincian Pekerjaan** ditekan. Selama rincian berisi item, isian Nilai/Volume/Satuan disembunyikan, dan tombol **Tanpa rincian** menghapus tabel serta mengembalikan isian tersebut.
 - **Rincian Pekerjaan:** tabel bergaya Rincian Item di editor dokumen (contohnya BA Negosiasi), dengan komponen yang sama `ItemListCard`.
@@ -1569,7 +1569,14 @@ Menu **Cash Card** (`/cash-card`, halaman `cash-cards/index`) untuk pengajuan ca
   - Manager UL: cash card UL-nya.
   - PIC Keuangan: yang ditugaskan kepadanya.
   - TL Keuangan: milik staf yang ia pimpin.
-- **Tab:** *Perlu Tindakan* dan *Semua*, dengan pencarian dan filter status. Detail menampilkan riwayat setiap langkah.
+- **Tab:** *Perlu Tindakan* dan *Semua*, dengan pencarian, filter status, dan baris **Periode** (Tahun / Bulan). Baris Periode juga memuat tombol hijau **Ekspor Excel**, sehingga mudah terlihat.
+- **Modal detail / persetujuan:** lebar (maks. 6xl) dan dua kolom, sehingga pemberi persetujuan tidak perlu menggulir ke samping atau ke bawah.
+  - Kiri: data cash card (Nilai, Periode, Unit, UL, Volume, Pengusul, tanggal, Manager, PIC/TL Keuangan, PRK/COA) dan tabel Rincian ringkas selebar kolom. Rincian yang sangat panjang menggulir di dalam tabelnya saja.
+  - Kanan: panel aksi (Setujui/Kembalikan, isian PRK & COA, atau Proses Selesai) di paling atas, lalu riwayat.
+  - Tahapan alur ditampilkan ringkas di header.
+- **Ekspor Excel:** tombol **Ekspor Excel** di kanan atas halaman Cash Card, untuk semua peran yang membuka menu ini (Pengusul UL, Manager UL, staf/PIC Keuangan, TL Keuangan, dan Administrator). File `.xlsx` (`App\Support\CashCardExport`, rute `cash-cards.export` → `/cash-card/excel`) berisi cash card yang terlihat oleh pengguna itu, mengikuti tab, pencarian, filter status, dan **periode** (`year`, `month`) yang sedang aktif, tanpa batas halaman. Jika periode dipilih, nama file memuatnya (`cash-card-2026-12-….xlsx`). Kedua sheet punya kolom **PERIODE**. Isinya dua sheet bergaya tabel (header navy, garis, filter otomatis, baris total):
+  - **Cash Card:** satu baris per cash card. Kolom: Nomor, Judul, UL, Unit/Central, Volume, Satuan (atau "Rincian (n item)"), Nilai, Status, Pengusul, Manager UL beserta tanggal dan catatannya, PIC Keuangan, PRK, COA, TL Keuangan, dan tanggal selesai.
+  - **Rincian Pekerjaan:** satu baris per item rincian. Kolom: Nomor dan judul cash card, uraian, volume, satuan, harga satuan, dan jumlah.
 - **Hak akses:** `App\Policies\CashCardPolicy`. Pembatasan peran khusus cash card ada di middleware `ConfineCashCardRoles`. Menu Cash Card juga muncul di sidebar grup Pengadaan untuk Administrator dan Keuangan.
 - **Rute** (`routes/cash-card.php`, nama `cash-cards.*`): `index`, `store`, `update`, `destroy`, `approve` (`setujui`), `return` (`kembalikan`), `finance` (`keuangan`), `process` (`proses`), `return-finance` (`kembalikan-keuangan`), `settings` (`pengaturan`).
 
@@ -3555,3 +3562,17 @@ DO dan amandemen kini berjalan dengan alur yang **sama**:
 - `ItemListCard` mendapat prop `descriptionLabel` (bawaan "Uraian Barang/Jasa") dan `allowGroups` (bawaan `true`; cash card memakai `false`), sehingga editor dokumen tidak berubah. Server menolak baris kelompok pada cash card.
 - **Migrasi:** `2026_12_04_023940_create_cash_card_items_table` dan `2026_12_04_025312_make_the_cash_card_volume_and_unit_optional` (kolom `volume` / `unit_of_measure` boleh kosong).
 - **Test:** `CashCardTest::test_the_rincian_pekerjaan_sets_the_value_and_is_kept_in_order` dan `test_a_card_without_rincian_takes_its_own_value_volume_and_unit` (baru); test alur ikut memakai rincian.
+
+### Ekspor Excel Cash Card (4 Desember 2026)
+
+- Tombol **Ekspor Excel** di halaman Cash Card untuk Pengusul UL, Manager UL, staf Keuangan, TL Keuangan, dan Administrator. Isinya cash card yang terlihat oleh masing-masing peran, sesuai filter di layar, dalam dua sheet tabel: *Cash Card* dan *Rincian Pekerjaan*. Rincian ada di Bab 8 → *Cash Card UL*.
+- **Rute:** `GET /cash-card/excel` (`cash-cards.export`).
+- **Test:** `CashCardTest::test_each_role_exports_the_cards_it_sees_as_an_excel_table`.
+
+### Periode Cash Card, Ekspor per Periode, & Modal Persetujuan Tanpa Gulir (4 Desember 2026)
+
+- **Periode:** isian Tahun dan Bulan (wajib) pada form cash card. Periode tampil di daftar, detail, dan Excel. Cash card lama tidak punya periode ("—").
+- **Filter & ekspor per periode:** baris *Periode* (Semua tahun / Semua bulan) menyaring daftar sekaligus Excel. Tombol **Ekspor Excel** dipindah ke baris ini (hijau, di sisi kanan) dan menampilkan periode terpilih.
+- **Modal persetujuan:** tata letak dua kolom yang muat di layar laptop 1366×768 tanpa gulir samping/bawah. Panel aksi ada di kanan atas, dan Rincian memakai tabel ringkas selebar kolom.
+- **Migrasi:** `2026_12_04_031756_add_the_period_to_cash_cards`.
+- **Test:** `CashCardTest::test_a_card_is_raised_for_a_period` (baru); test ekspor diperluas untuk filter periode dan kolom PERIODE.

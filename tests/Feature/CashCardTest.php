@@ -13,6 +13,7 @@ use App\Models\User;
 use Database\Seeders\UserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
+use OpenSpout\Reader\XLSX\Reader;
 use Tests\TestCase;
 
 /**
@@ -343,7 +344,7 @@ class CashCardTest extends TestCase
 
     public function test_a_card_without_rincian_takes_its_own_value_volume_and_unit(): void
     {
-        $plain = ['title' => 'Jasa kebersihan', 'location' => 'Central', 'submit' => false];
+        $plain = ['title' => 'Jasa kebersihan', 'location' => 'Central', 'period_year' => 2026, 'period_month' => 11, 'submit' => false];
 
         // Without a Rincian Pekerjaan, the value, volume and unit are required.
         $this->actingAs($this->proposer)
@@ -396,6 +397,157 @@ class CashCardTest extends TestCase
                 ->where('cards.data.0.items', []));
     }
 
+    public function test_each_role_exports_the_cards_it_sees_as_an_excel_table(): void
+    {
+        $withItems = CashCard::factory()->create([
+            'number' => 'CC/2026/0001',
+            'title' => 'Perbaikan pompa',
+            'ul_group' => UlGroup::Kolaka,
+            'location' => 'PLTM Mikuasi',
+            'period_year' => 2026,
+            'period_month' => 12,
+            'value' => 1_250_000,
+            'volume' => null,
+            'unit_of_measure' => null,
+            'state' => CashCardState::MenungguTlKeuangan,
+            'proposed_by' => $this->proposer->id,
+            'manager_id' => $this->manager->id,
+            'finance_pic_id' => $this->financeStaff->id,
+            'prk_number' => '2026.KD.1.01.001',
+            'coa_code' => '5.1.01',
+        ]);
+        CashCardItem::factory()->for($withItems)->create(['sort_order' => 0, 'description' => 'Seal pompa', 'volume' => 2, 'unit' => 'Pcs', 'unit_price' => 500_000]);
+        CashCardItem::factory()->for($withItems)->create(['sort_order' => 1, 'description' => 'Jasa', 'volume' => 1, 'unit' => 'Ls', 'unit_price' => 250_000]);
+
+        $otherManager = User::factory()->managerUl(UlGroup::BauBau)->create();
+        $otherProposer = User::factory()->pengusulUl($otherManager)->create();
+        CashCard::factory()->create([
+            'title' => 'Sewa genset',
+            'ul_group' => UlGroup::BauBau,
+            'location' => 'Central',
+            'period_year' => 2025,
+            'period_month' => 3,
+            'value' => 4_000_000,
+            'volume' => 2,
+            'unit_of_measure' => 'Bulan',
+            'proposed_by' => $otherProposer->id,
+        ]);
+
+        // Pengusul, Manager UL, staf keuangan and TL keuangan each get the card they work on.
+        foreach ([$this->proposer, $this->manager, $this->financeStaff, $this->financeLead] as $user) {
+            [$cards, $items] = $this->exported($user, ['view' => 'all']);
+
+            $this->assertCount(3, $cards, $user->role->label());
+            $this->assertSame(['NO', 'NOMOR', 'JUDUL PEKERJAAN'], array_slice($cards[0], 0, 3));
+            $this->assertSame(['CC/2026/0001', 'Perbaikan pompa', 'Kolaka'], [$cards[1][1], $cards[1][2], substr((string) $cards[1][3], -6)]);
+            $this->assertSame('Desember 2026', $cards[1][5]);
+            $this->assertSame('Rincian (2 item)', $cards[1][7]);
+            $this->assertEquals(1_250_000, $cards[1][8]);
+            $this->assertSame('TOTAL (1 cash card)', $cards[2][7]);
+
+            $this->assertCount(4, $items);
+            $this->assertSame(['Desember 2026', 'Seal pompa', 'Jasa'], [$items[1][4], $items[1][5], $items[2][5]]);
+            $this->assertEquals(1_000_000, $items[1][9]);
+            $this->assertEquals(1_250_000, $items[3][9]);
+        }
+
+        // Another UL's Manager sees nothing (its card is still a draft); its pengusul sees its own.
+        $this->assertCount(2, $this->exported($otherManager, ['view' => 'all'])[0]);
+        [$cards] = $this->exported($otherProposer, ['view' => 'all']);
+        $this->assertSame(['Sewa genset', 2, 'Bulan'], [$cards[1][2], $cards[1][6], $cards[1][7]]);
+
+        // The filters on screen apply, and the administrator gets every card.
+        $this->assertCount(2, $this->exported($this->proposer, ['view' => 'all', 'search' => 'genset'])[0]);
+        $this->assertCount(2, $this->exported($this->financeLead, ['view' => 'all', 'state' => CashCardState::Selesai->value])[0]);
+        $this->assertCount(3, $this->exported($this->financeLead, ['view' => 'mine'])[0]);
+        $this->assertCount(4, $this->exported($this->admin, ['view' => 'all'])[0]);
+
+        // The period picks the cards: by year, by month, or both.
+        $this->assertCount(3, $this->exported($this->admin, ['view' => 'all', 'year' => '2026'])[0]);
+        $this->assertCount(3, $this->exported($this->admin, ['view' => 'all', 'year' => '2025', 'month' => '3'])[0]);
+        $this->assertCount(2, $this->exported($this->admin, ['view' => 'all', 'year' => '2025', 'month' => '12'])[0]);
+        // The period is in the file's name.
+        $this->assertStringContainsString(
+            'cash-card-2026-12-',
+            (string) $this->actingAs($this->admin)
+                ->get(route('cash-cards.export', ['view' => 'all', 'year' => '2026', 'month' => '12']))
+                ->headers->get('content-disposition'),
+        );
+        $this->actingAs($this->admin)
+            ->get(route('cash-cards.index', ['view' => 'all', 'month' => '3']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.month', 3)
+                ->where('cards.data.0.title', 'Sewa genset')
+                ->where('cards.data.0.period_label', 'Maret 2025')
+                ->has('cards.data', 1)
+                ->where('filterYears', fn ($years) => collect($years)->contains(2025)));
+
+        // Without the Cash Card menu, no export.
+        $this->actingAs(User::factory()->role(UserRole::PicPerencana)->create())
+            ->get(route('cash-cards.export'))
+            ->assertForbidden();
+    }
+
+    /**
+     * The rows of both sheets of the user's Excel export.
+     *
+     * @param  array<string, string>  $query
+     * @return array{0: list<list<mixed>>, 1: list<list<mixed>>}
+     */
+    protected function exported(User $user, array $query): array
+    {
+        $response = $this->actingAs($user)
+            ->get(route('cash-cards.export', $query))
+            ->assertOk()
+            ->assertDownload();
+
+        $reader = new Reader;
+        $reader->open($response->baseResponse->getFile()->getPathname());
+        $sheets = [];
+
+        foreach ($reader->getSheetIterator() as $sheet) {
+            $rows = [];
+
+            foreach ($sheet->getRowIterator() as $row) {
+                $rows[] = $row->toArray();
+            }
+
+            $sheets[$sheet->getName()] = $rows;
+        }
+
+        $reader->close();
+
+        $this->assertSame(['Cash Card', 'Rincian Pekerjaan'], array_keys($sheets));
+
+        return [$sheets['Cash Card'], $sheets['Rincian Pekerjaan']];
+    }
+
+    public function test_a_card_is_raised_for_a_period(): void
+    {
+        $this->actingAs($this->proposer)
+            ->post(route('cash-cards.store'), $this->card(['period_year' => null, 'period_month' => 13]))
+            ->assertSessionHasErrors(['period_year', 'period_month']);
+        $this->assertSame(0, CashCard::query()->count());
+
+        $this->actingAs($this->proposer)
+            ->post(route('cash-cards.store'), $this->card(['period_year' => 2027, 'period_month' => 1]))
+            ->assertSessionHasNoErrors();
+
+        $card = CashCard::query()->sole();
+        $this->assertSame([2027, 1, 'Januari 2027'], [$card->period_year, $card->period_month, $card->periodLabel()]);
+
+        $this->actingAs($this->proposer)
+            ->put(route('cash-cards.update', $card), $this->card(['period_year' => 2026, 'period_month' => 12]))
+            ->assertSessionHasNoErrors();
+        $this->assertSame('Desember 2026', $card->refresh()->periodLabel());
+
+        // The form offers last year to next year.
+        $year = (int) now()->format('Y');
+        $this->actingAs($this->proposer)
+            ->get(route('cash-cards.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('periodYears', [$year - 1, $year, $year + 1]));
+    }
+
     public function test_the_seeder_creates_the_four_manager_ul_accounts(): void
     {
         $this->seed(UserSeeder::class);
@@ -438,6 +590,8 @@ class CashCardTest extends TestCase
         return [
             'title' => 'Pembelian filter oli',
             'location' => 'PLTM Mikuasi',
+            'period_year' => 2026,
+            'period_month' => 12,
             // 5 x 2.000.000 + 1 x 2.500.000 = 12.500.000.
             'item_rows' => [
                 ['kind' => 'item', 'description' => 'Filter oli', 'volume' => 5, 'unit' => 'Pcs', 'unit_price' => 2_000_000],

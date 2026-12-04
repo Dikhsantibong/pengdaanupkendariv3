@@ -24,6 +24,8 @@ class CashCardFactory extends Factory
             'title' => 'Pembelian '.fake()->word(),
             'ul_group' => UlGroup::WuaWua,
             'location' => 'PLTD Wua Wua',
+            'period_year' => (int) now()->format('Y'),
+            'period_month' => (int) now()->format('n'),
             'value' => fake()->numberBetween(1, 50) * 1_000_000,
             'volume' => fake()->numberBetween(1, 20),
             'unit_of_measure' => 'Unit',

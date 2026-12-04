@@ -12,6 +12,7 @@ use App\Models\CashCardItem;
 use App\Models\CoaRequest;
 use App\Models\User;
 use App\Services\CashCardService;
+use App\Support\CashCardExport;
 use App\Support\CashCardSettings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -19,6 +20,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * The Cash Card menu: the pengusul UL raises cards, their Manager UL
@@ -38,24 +40,12 @@ class CashCardController extends Controller
 
         /** @var User $user */
         $user = $request->user();
-        $filters = [
-            'search' => $request->string('search')->trim()->value() ?: null,
-            'state' => CashCardState::tryFrom((string) $request->query('state'))?->value,
-            'view' => $request->query('view') === 'all' ? 'all' : 'mine',
-        ];
+        $filters = $this->filters($request);
 
         $visible = fn (): Builder => CashCard::query()->visibleTo($user);
         $awaiting = fn (): Builder => $this->awaiting($visible(), $user);
 
-        $cards = ($filters['view'] === 'mine' && ! $user->isAdministrator() ? $awaiting() : $visible())
-            ->with(['items', 'proposer:id,name', 'manager:id,name', 'managerDecider:id,name', 'financePic:id,name,team_leader_id', 'financePic.teamLeader:id,name', 'financeSubmitter:id,name', 'processor:id,name'])
-            ->when($filters['search'], fn (Builder $query, string $search) => $query->where(fn (Builder $inner) => $inner
-                ->where('title', 'like', "%{$search}%")
-                ->orWhere('number', 'like', "%{$search}%")
-                ->orWhere('location', 'like', "%{$search}%")))
-            ->when($filters['state'], fn (Builder $query, string $state) => $query->where('state', $state))
-            ->latest('updated_at')
-            ->latest('id')
+        $cards = $this->filtered($filters, $user)
             ->paginate(15)
             ->withQueryString()
             ->through(fn (CashCard $card): array => $this->present($card, $user));
@@ -78,6 +68,15 @@ class CashCardController extends Controller
             ],
             'canCreate' => $user->can('create', CashCard::class),
             'locations' => $group?->locations() ?? [],
+            'periodYears' => CashCard::periodYears(),
+            // The years to filter by: those cards are for, and around now.
+            'filterYears' => CashCard::query()->visibleTo($user)->whereNotNull('period_year')->distinct()->pluck('period_year')
+                ->map(fn (mixed $year): int => (int) $year)
+                ->merge(CashCard::periodYears())
+                ->unique()
+                ->sortDesc()
+                ->values()
+                ->all(),
             'prkOptions' => $isFinance ? array_map(fn (array $plan): array => [
                 'value' => $plan['value'],
                 'label' => $plan['label'],
@@ -105,6 +104,30 @@ class CashCardController extends Controller
                     ->all(),
             ] : null,
         ]);
+    }
+
+    /**
+     * Download the cards the user sees, as filtered on screen, as an Excel
+     * table: one sheet of cards, one of their Rincian Pekerjaan.
+     */
+    public function export(Request $request, CashCardExport $export): BinaryFileResponse
+    {
+        $this->authorize('viewAny', CashCard::class);
+
+        /** @var User $user */
+        $user = $request->user();
+        $path = tempnam(sys_get_temp_dir(), 'cash-card');
+
+        $filters = $this->filters($request);
+        $export->write($this->filtered($filters, $user)->get(), $path);
+        // The period in the name, when one is picked: cash-card-2026-12-….
+        $period = implode('-', array_filter([$filters['year'], $filters['month'] === null ? null : sprintf('%02d', $filters['month'])]));
+
+        return response()
+            ->download($path, 'cash-card-'.($period === '' ? '' : $period.'-').now()->format('Ymd-His').'.xlsx', [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ])
+            ->deleteFileAfterSend();
     }
 
     /**
@@ -286,6 +309,50 @@ class CashCardController extends Controller
     }
 
     /**
+     * The list's filters, from the query string.
+     *
+     * @return array{search: string|null, state: string|null, view: string, year: int|null, month: int|null}
+     */
+    protected function filters(Request $request): array
+    {
+        $year = $request->integer('year');
+        $month = $request->integer('month');
+
+        return [
+            'search' => $request->string('search')->trim()->value() ?: null,
+            'state' => CashCardState::tryFrom((string) $request->query('state'))?->value,
+            'view' => $request->query('view') === 'all' ? 'all' : 'mine',
+            // The period: a year, a month, or both.
+            'year' => $year >= 2000 && $year <= 2100 ? $year : null,
+            'month' => $month >= 1 && $month <= 12 ? $month : null,
+        ];
+    }
+
+    /**
+     * The cards the user sees under the given filters, newest change first:
+     * those waiting on them (Perlu Tindakan) or every one they may see.
+     *
+     * @param  array{search: string|null, state: string|null, view: string, year: int|null, month: int|null}  $filters
+     * @return Builder<CashCard>
+     */
+    protected function filtered(array $filters, User $user): Builder
+    {
+        $visible = CashCard::query()->visibleTo($user);
+
+        return ($filters['view'] === 'mine' && ! $user->isAdministrator() ? $this->awaiting($visible, $user) : $visible)
+            ->with(['items', 'proposer:id,name', 'manager:id,name', 'managerDecider:id,name', 'financePic:id,name,team_leader_id', 'financePic.teamLeader:id,name', 'financeSubmitter:id,name', 'processor:id,name'])
+            ->when($filters['search'], fn (Builder $query, string $search) => $query->where(fn (Builder $inner) => $inner
+                ->where('title', 'like', "%{$search}%")
+                ->orWhere('number', 'like', "%{$search}%")
+                ->orWhere('location', 'like', "%{$search}%")))
+            ->when($filters['state'], fn (Builder $query, string $state) => $query->where('state', $state))
+            ->when($filters['year'], fn (Builder $query, int $year) => $query->where('period_year', $year))
+            ->when($filters['month'], fn (Builder $query, int $month) => $query->where('period_month', $month))
+            ->latest('updated_at')
+            ->latest('id');
+    }
+
+    /**
      * One card as the page shows it.
      *
      * @return array<string, mixed>
@@ -299,6 +366,9 @@ class CashCardController extends Controller
             'ul_group' => $card->ul_group->value,
             'ul_group_label' => $card->ul_group->label(),
             'location' => $card->location,
+            'period_year' => $card->period_year,
+            'period_month' => $card->period_month,
+            'period_label' => $card->periodLabel(),
             'value' => (float) $card->value,
             'volume' => $card->volume === null ? null : (float) $card->volume,
             'unit_of_measure' => $card->unit_of_measure,

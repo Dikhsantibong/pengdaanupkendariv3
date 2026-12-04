@@ -31,6 +31,9 @@ class CashCardRequest extends FormRequest
         return [
             'title' => ['required', 'string', 'max:255'],
             'location' => ['required', 'string', Rule::in($user->cashCardGroup()?->locations() ?? [])],
+            // The period the card is for: a year and a month.
+            'period_year' => ['required', 'integer', 'between:2000,2100'],
+            'period_month' => ['required', 'integer', 'between:1,12'],
             'value' => [Rule::excludeIf(fn (): bool => $this->hasItems()), 'required', 'numeric', 'min:1', 'max:999999999999999'],
             'volume' => [Rule::excludeIf(fn (): bool => $this->hasItems()), Rule::requiredIf($withoutItems), 'numeric', 'min:0.01', 'max:999999999999'],
             'unit_of_measure' => [Rule::excludeIf(fn (): bool => $this->hasItems()), Rule::requiredIf($withoutItems), 'string', 'max:50'],
@@ -56,6 +59,8 @@ class CashCardRequest extends FormRequest
         return [
             'title' => 'judul pekerjaan',
             'location' => 'unit / central',
+            'period_year' => 'tahun periode',
+            'period_month' => 'bulan periode',
             'value' => 'nilai',
             'volume' => 'volume',
             'unit_of_measure' => 'satuan',
@@ -101,20 +106,25 @@ class CashCardRequest extends FormRequest
      * The card's fields, without the submit flag. With a Rincian Pekerjaan,
      * its value is their total and it has no volume or unit of its own.
      *
-     * @return array{title: string, location: string, value: float, volume: float|null, unit_of_measure: string|null}
+     * @return array{title: string, location: string, period_year: int, period_month: int, value: float, volume: float|null, unit_of_measure: string|null}
      */
     public function cardData(): array
     {
         $title = (string) $this->validated('title');
         $location = (string) $this->validated('location');
+        $period = [
+            'period_year' => (int) $this->validated('period_year'),
+            'period_month' => (int) $this->validated('period_month'),
+        ];
 
         if ($this->hasItems()) {
-            return ['title' => $title, 'location' => $location, 'value' => $this->total(), 'volume' => null, 'unit_of_measure' => null];
+            return ['title' => $title, 'location' => $location, ...$period, 'value' => $this->total(), 'volume' => null, 'unit_of_measure' => null];
         }
 
         return [
             'title' => $title,
             'location' => $location,
+            ...$period,
             'value' => (float) $this->validated('value'),
             'volume' => (float) $this->validated('volume'),
             'unit_of_measure' => trim((string) $this->validated('unit_of_measure')),

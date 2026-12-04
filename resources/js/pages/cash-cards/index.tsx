@@ -4,6 +4,7 @@ import {
     CheckCircle2,
     CreditCard,
     Eye,
+    FileSpreadsheet,
     ListPlus,
     Pencil,
     Plus,
@@ -22,6 +23,7 @@ import { DataPagination } from '@/components/data-pagination';
 import { EmptyState } from '@/components/empty-state';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/page-header';
+import { MONTHS } from '@/components/period-filter';
 import { ItemListCard } from '@/components/procurement/item-list-card';
 import type {
     ItemRowPayload,
@@ -68,6 +70,10 @@ type CashCard = {
     ul_group: string;
     ul_group_label: string;
     location: string;
+    period_year: number | null;
+    period_month: number | null;
+    /** As "Desember 2026"; null for a card raised before periods. */
+    period_label: string | null;
     value: number;
     /** Null when the card has a Rincian Pekerjaan. */
     volume: number | null;
@@ -118,12 +124,20 @@ type Settings = {
 
 type PageProps = {
     cards: Paginated<CashCard>;
-    filters: { search: string | null; state: string | null; view: string };
+    filters: {
+        search: string | null;
+        state: string | null;
+        view: string;
+        year: number | null;
+        month: number | null;
+    };
+    filterYears: number[];
     counts: { awaiting: number; all: number };
     states: Option[];
     account: { role: string; group: string | null; manager: string | null };
     canCreate: boolean;
     locations: string[];
+    periodYears: number[];
     prkOptions: PrkOption[];
     coaOptions: CoaOption[];
     settings: Settings | null;
@@ -166,8 +180,16 @@ function stepOf(state: string): number {
  * Keuangan processes them.
  */
 export default function CashCardIndex(props: PageProps) {
-    const { cards, filters, counts, states, account, canCreate, settings } =
-        props;
+    const {
+        cards,
+        filters,
+        filterYears,
+        counts,
+        states,
+        account,
+        canCreate,
+        settings,
+    } = props;
     const [search, setSearch] = useState(filters.search ?? '');
     const [editing, setEditing] = useState<CashCard | null>(null);
     const [formOpen, setFormOpen] = useState(false);
@@ -181,6 +203,8 @@ export default function CashCardIndex(props: PageProps) {
                 search: filters.search,
                 state: filters.state,
                 view: filters.view,
+                year: filters.year === null ? null : String(filters.year),
+                month: filters.month === null ? null : String(filters.month),
                 ...overrides,
             }).filter(
                 (entry): entry is [string, string] =>
@@ -227,17 +251,19 @@ export default function CashCardIndex(props: PageProps) {
                             : account.role
                     }
                     actions={
-                        canCreate ? (
-                            <Button
-                                onClick={() => {
-                                    setEditing(null);
-                                    setFormOpen(true);
-                                }}
-                            >
-                                <Plus className="size-4" />
-                                Ajukan Cash Card
-                            </Button>
-                        ) : undefined
+                        <div className="flex flex-wrap gap-2">
+                            {canCreate && (
+                                <Button
+                                    onClick={() => {
+                                        setEditing(null);
+                                        setFormOpen(true);
+                                    }}
+                                >
+                                    <Plus className="size-4" />
+                                    Ajukan Cash Card
+                                </Button>
+                            )}
+                        </div>
                     }
                 />
 
@@ -347,6 +373,96 @@ export default function CashCardIndex(props: PageProps) {
                         </div>
                     </div>
 
+                    {/* The period, and the Excel of what the list shows. */}
+                    <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-4 py-2.5">
+                        <span className="text-sm font-medium">Periode</span>
+                        <Select
+                            value={filters.year ? String(filters.year) : 'all'}
+                            onValueChange={(value) =>
+                                visit({
+                                    year: value === 'all' ? null : value,
+                                    page: null,
+                                })
+                            }
+                        >
+                            <SelectTrigger
+                                className="h-9 w-32 bg-background"
+                                aria-label="Saring tahun periode"
+                            >
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">Semua tahun</SelectItem>
+                                {filterYears.map((year) => (
+                                    <SelectItem key={year} value={String(year)}>
+                                        {year}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                        <Select
+                            value={
+                                filters.month ? String(filters.month) : 'all'
+                            }
+                            onValueChange={(value) =>
+                                visit({
+                                    month: value === 'all' ? null : value,
+                                    page: null,
+                                })
+                            }
+                        >
+                            <SelectTrigger
+                                className="h-9 w-36 bg-background"
+                                aria-label="Saring bulan periode"
+                            >
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">Semua bulan</SelectItem>
+                                {MONTHS.map((month, index) => (
+                                    <SelectItem
+                                        key={month}
+                                        value={String(index + 1)}
+                                    >
+                                        {month}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                        {/* Every page of the cards on screen: tab, search,
+                            status and period. */}
+                        <Button
+                            asChild
+                            className="ml-auto bg-emerald-600 text-white hover:bg-emerald-700"
+                        >
+                            <a
+                                href={cashCards.export.url({
+                                    query: {
+                                        view: filters.view,
+                                        ...(filters.search
+                                            ? { search: filters.search }
+                                            : {}),
+                                        ...(filters.state
+                                            ? { state: filters.state }
+                                            : {}),
+                                        ...(filters.year
+                                            ? { year: filters.year }
+                                            : {}),
+                                        ...(filters.month
+                                            ? { month: filters.month }
+                                            : {}),
+                                    },
+                                })}
+                            >
+                                <FileSpreadsheet className="size-4" />
+                                Ekspor Excel
+                                {filters.year || filters.month
+                                    ? ` · ${[filters.month ? MONTHS[filters.month - 1] : null, filters.year].filter(Boolean).join(' ')}`
+                                    : ''}
+                            </a>
+                        </Button>
+                    </div>
+
                     {cards.data.length === 0 ? (
                         <EmptyState
                             icon={CreditCard}
@@ -398,6 +514,8 @@ export default function CashCardIndex(props: PageProps) {
                                                 </p>
                                                 <p className="text-xs text-muted-foreground">
                                                     {card.proposer}
+                                                    {card.period_label &&
+                                                        ` · Periode ${card.period_label}`}
                                                 </p>
                                             </td>
                                             <td className="px-4 py-3">
@@ -454,6 +572,7 @@ export default function CashCardIndex(props: PageProps) {
                 onOpenChange={setFormOpen}
                 card={editing}
                 locations={props.locations}
+                periodYears={props.periodYears}
             />
 
             <DetailDialog
@@ -584,6 +703,8 @@ function SettingsPanel({ settings }: { settings: Settings }) {
 type CardFormValues = {
     title: string;
     location: string;
+    period_year: string;
+    period_month: string;
     /** Typed only for a card without a Rincian Pekerjaan. */
     value: number;
     volume: string;
@@ -650,15 +771,19 @@ function CardFormDialog({
     onOpenChange,
     card,
     locations,
+    periodYears,
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     card: CashCard | null;
     locations: string[];
+    periodYears: number[];
 }) {
     const form = useForm<CardFormValues>({
         title: '',
         location: '',
+        period_year: '',
+        period_month: '',
         value: 0,
         volume: '',
         unit_of_measure: '',
@@ -705,6 +830,13 @@ function CardFormDialog({
         form.setData({
             title: card?.title ?? '',
             location: card?.location ?? '',
+            // A new card starts at this month.
+            period_year: String(
+                card ? (card.period_year ?? '') : new Date().getFullYear(),
+            ),
+            period_month: String(
+                card ? (card.period_month ?? '') : new Date().getMonth() + 1,
+            ),
             value: card?.value ?? 0,
             volume: card?.volume == null ? '' : String(card.volume),
             unit_of_measure: card?.unit_of_measure ?? '',
@@ -772,6 +904,75 @@ function CardFormDialog({
                             </SelectContent>
                         </Select>
                         <InputError message={form.errors.location} />
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="cc-period-year">
+                                Periode — Tahun
+                            </Label>
+                            <Select
+                                value={form.data.period_year}
+                                onValueChange={(value) =>
+                                    form.setData('period_year', value)
+                                }
+                            >
+                                <SelectTrigger
+                                    id="cc-period-year"
+                                    className="w-full"
+                                >
+                                    <SelectValue placeholder="Pilih tahun" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {Array.from(
+                                        new Set([
+                                            ...periodYears,
+                                            ...(card?.period_year
+                                                ? [card.period_year]
+                                                : []),
+                                        ]),
+                                    )
+                                        .sort()
+                                        .map((year) => (
+                                            <SelectItem
+                                                key={year}
+                                                value={String(year)}
+                                            >
+                                                {year}
+                                            </SelectItem>
+                                        ))}
+                                </SelectContent>
+                            </Select>
+                            <InputError message={form.errors.period_year} />
+                        </div>
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="cc-period-month">
+                                Periode — Bulan
+                            </Label>
+                            <Select
+                                value={form.data.period_month}
+                                onValueChange={(value) =>
+                                    form.setData('period_month', value)
+                                }
+                            >
+                                <SelectTrigger
+                                    id="cc-period-month"
+                                    className="w-full"
+                                >
+                                    <SelectValue placeholder="Pilih bulan" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {MONTHS.map((month, index) => (
+                                        <SelectItem
+                                            key={month}
+                                            value={String(index + 1)}
+                                        >
+                                            {month}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <InputError message={form.errors.period_month} />
+                        </div>
                     </div>
                     {!hasItems && (
                         <div className="grid gap-4 sm:grid-cols-3">
@@ -950,133 +1151,159 @@ function DetailDialog({
         }
     };
 
+    const hasAction = card
+        ? card.can.decide || card.can.finance || card.can.process
+        : false;
+
     return (
         <Dialog
             open={card !== null}
             onOpenChange={(open) => !open && onClose()}
         >
-            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+            {/* Wide and in two columns, so a decision is made without
+                scrolling: the card on the left, the action on the right. */}
+            <DialogContent className="flex max-h-[94vh] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-6xl">
                 {card && (
                     <>
-                        <DialogHeader>
-                            <DialogTitle className="pr-6">
-                                {card.title}
-                            </DialogTitle>
-                            <DialogDescription className="flex flex-wrap items-center gap-2">
-                                <span className="font-mono">
-                                    {card.number ?? 'Draft'}
-                                </span>
-                                <StateBadge card={card} />
-                            </DialogDescription>
+                        <DialogHeader className="gap-2 border-b border-border px-5 py-3 pr-12">
+                            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                                <div className="min-w-0">
+                                    <DialogTitle className="leading-snug">
+                                        {card.title}
+                                    </DialogTitle>
+                                    <DialogDescription className="mt-1 flex flex-wrap items-center gap-2">
+                                        <span className="font-mono">
+                                            {card.number ?? 'Draft'}
+                                        </span>
+                                        <StateBadge card={card} />
+                                    </DialogDescription>
+                                </div>
+                                <ol className="flex flex-wrap gap-1">
+                                    {FLOW.map((flow, index) => (
+                                        <li
+                                            key={flow.key}
+                                            className={cn(
+                                                'rounded-sm px-2 py-1 text-[11px] font-medium whitespace-nowrap',
+                                                index < step ||
+                                                    card.state === 'selesai'
+                                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                                                    : index === step
+                                                      ? 'bg-primary text-primary-foreground'
+                                                      : 'bg-muted text-muted-foreground',
+                                            )}
+                                        >
+                                            {index + 1}. {flow.label}
+                                        </li>
+                                    ))}
+                                </ol>
+                            </div>
                         </DialogHeader>
 
-                        <ol className="grid grid-cols-4 gap-1.5">
-                            {FLOW.map((flow, index) => (
-                                <li
-                                    key={flow.key}
-                                    className={cn(
-                                        'rounded-sm px-2 py-1.5 text-center text-[11px] font-medium transition-colors',
-                                        index < step || card.state === 'selesai'
-                                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                                            : index === step
-                                              ? 'bg-primary text-primary-foreground'
-                                              : 'bg-muted text-muted-foreground',
+                        <div
+                            className={cn(
+                                'grid min-h-0 flex-1 gap-4 overflow-y-auto px-5 py-4',
+                                hasAction &&
+                                    'lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]',
+                            )}
+                        >
+                            <div className="flex min-w-0 flex-col gap-3">
+                                <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-md border border-border p-3 sm:grid-cols-4">
+                                    <Field label="Nilai">
+                                        <span className="text-base font-semibold">
+                                            {formatCurrency(card.value)}
+                                        </span>
+                                    </Field>
+                                    <Field label="Periode">
+                                        {card.period_label ?? '—'}
+                                    </Field>
+                                    <Field label="Unit / Central">
+                                        {card.location}
+                                    </Field>
+                                    <Field label="UL">
+                                        {card.ul_group_label}
+                                    </Field>
+                                    <Field label="Volume">
+                                        {card.items.length > 0
+                                            ? `${card.items.length} item rincian`
+                                            : `${formatNumber(card.volume ?? 0)} ${card.unit_of_measure ?? ''}`}
+                                    </Field>
+                                    <Field label="Pengusul">
+                                        {card.proposer}
+                                    </Field>
+                                    <Field label="Diajukan">
+                                        {card.submitted_at
+                                            ? formatDateTime(card.submitted_at)
+                                            : '—'}
+                                    </Field>
+                                    <Field label="Manager UL">
+                                        {card.manager ?? '—'}
+                                    </Field>
+                                    <Field label="PIC Keuangan">
+                                        {card.finance_pic ?? '—'}
+                                    </Field>
+                                    <Field label="TL Keuangan">
+                                        {card.finance_lead ?? '—'}
+                                    </Field>
+                                    {card.prk_number && (
+                                        <Field label="Nomor PRK">
+                                            {card.prk_number}
+                                            {card.prk_description && (
+                                                <span className="block text-xs font-normal text-muted-foreground">
+                                                    {card.prk_description}
+                                                </span>
+                                            )}
+                                        </Field>
                                     )}
-                                >
-                                    {flow.label}
-                                </li>
-                            ))}
-                        </ol>
+                                    {card.coa_code && (
+                                        <Field label="Nomor COA">
+                                            <span className="font-mono">
+                                                {card.coa_code}
+                                            </span>
+                                            {card.coa_description && (
+                                                <span className="block text-xs font-normal text-muted-foreground">
+                                                    {card.coa_description}
+                                                </span>
+                                            )}
+                                        </Field>
+                                    )}
+                                </dl>
 
-                        <dl className="grid gap-3 rounded-md border border-border p-3 sm:grid-cols-3">
-                            <Field label="UL">{card.ul_group_label}</Field>
-                            <Field label="Unit / Central">
-                                {card.location}
-                            </Field>
-                            <Field label="Pengusul">{card.proposer}</Field>
-                            <Field label="Nilai">
-                                {formatCurrency(card.value)}
-                            </Field>
-                            <Field label="Volume">
-                                {card.items.length > 0
-                                    ? `${card.items.length} item rincian`
-                                    : `${formatNumber(card.volume ?? 0)} ${card.unit_of_measure ?? ''}`}
-                            </Field>
-                            <Field label="Manager UL">
-                                {card.manager ?? '—'}
-                            </Field>
-                            <Field label="PIC Keuangan">
-                                {card.finance_pic ?? '—'}
-                            </Field>
-                            <Field label="TL Keuangan">
-                                {card.finance_lead ?? '—'}
-                            </Field>
-                            <Field label="Diajukan">
-                                {card.submitted_at
-                                    ? formatDateTime(card.submitted_at)
-                                    : '—'}
-                            </Field>
-                        </dl>
+                                {card.items.length > 0 && (
+                                    <RincianTable items={card.items} />
+                                )}
 
-                        {card.items.length > 0 && (
-                            <div className="grid gap-1.5">
-                                <p className="text-xs font-semibold text-muted-foreground uppercase">
-                                    Rincian Pekerjaan
-                                </p>
-                                <ItemListCard
-                                    key={card.id}
-                                    items={NO_SAVED_ITEMS}
-                                    draft={rowsOf(card.items)}
-                                    layout="spk"
-                                    editable={false}
-                                    descriptionLabel="Uraian Pekerjaan"
-                                    onRowsChange={() => undefined}
-                                />
+                                {!hasAction && <History card={card} />}
                             </div>
-                        )}
 
-                        {(card.prk_number || card.coa_code) && (
-                            <dl className="grid gap-3 rounded-md border border-border p-3 sm:grid-cols-2">
-                                <Field label="Nomor PRK">
-                                    {card.prk_number ?? '—'}
-                                    {card.prk_description && (
-                                        <span className="block text-xs font-normal text-muted-foreground">
-                                            {card.prk_description}
-                                        </span>
+                            {hasAction && (
+                                <div className="flex min-w-0 flex-col gap-3">
+                                    {card.can.decide && (
+                                        <ManagerDecision
+                                            card={card}
+                                            onDone={onClose}
+                                        />
                                     )}
-                                </Field>
-                                <Field label="Nomor COA">
-                                    <span className="font-mono">
-                                        {card.coa_code ?? '—'}
-                                    </span>
-                                    {card.coa_description && (
-                                        <span className="block text-xs font-normal text-muted-foreground">
-                                            {card.coa_description}
-                                        </span>
+                                    {card.can.finance && (
+                                        <FinanceForm
+                                            card={card}
+                                            prkOptions={prkOptions}
+                                            coaOptions={coaOptions}
+                                            onDone={onClose}
+                                        />
                                     )}
-                                </Field>
-                            </dl>
-                        )}
-
-                        <History card={card} />
-
-                        {card.can.decide && (
-                            <ManagerDecision card={card} onDone={onClose} />
-                        )}
-                        {card.can.finance && (
-                            <FinanceForm
-                                card={card}
-                                prkOptions={prkOptions}
-                                coaOptions={coaOptions}
-                                onDone={onClose}
-                            />
-                        )}
-                        {card.can.process && (
-                            <LeadDecision card={card} onDone={onClose} />
-                        )}
+                                    {card.can.process && (
+                                        <LeadDecision
+                                            card={card}
+                                            onDone={onClose}
+                                        />
+                                    )}
+                                    <History card={card} />
+                                </div>
+                            )}
+                        </div>
 
                         {(card.can.update || card.can.delete) && (
-                            <DialogFooter className="gap-2">
+                            <DialogFooter className="gap-2 border-t border-border px-5 py-3">
                                 {card.can.delete && (
                                     <Button
                                         variant="outline"
@@ -1098,6 +1325,87 @@ function DetailDialog({
                 )}
             </DialogContent>
         </Dialog>
+    );
+}
+
+/**
+ * The Rincian Pekerjaan, read only, as the editor's item table: fitted to
+ * its column, so it never scrolls sideways; a long one scrolls inside.
+ */
+function RincianTable({ items }: { items: CashCardItem[] }) {
+    const rows = items.filter((item) => item.kind === 'item');
+    const amount = (item: CashCardItem) =>
+        (item.volume ?? 0) * (item.unit_price ?? 0);
+
+    return (
+        <div className="overflow-hidden rounded-md border border-border">
+            <p className="border-b border-border bg-muted/40 px-3 py-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                Rincian Pekerjaan
+            </p>
+            <div className="max-h-[calc(94vh-21rem)] overflow-y-auto">
+                <table className="w-full table-fixed border-collapse text-xs [&_td]:border-b [&_td]:border-border [&_th]:border-b [&_th]:border-border">
+                    <thead className="sticky top-0 bg-muted text-[11px] font-semibold text-foreground/80 uppercase">
+                        <tr>
+                            <th className="w-9 px-2 py-1.5 text-center">No</th>
+                            <th className="px-2 py-1.5 text-left">
+                                Uraian Pekerjaan
+                            </th>
+                            <th className="w-16 px-2 py-1.5 text-right">
+                                Volume
+                            </th>
+                            <th className="w-16 px-2 py-1.5 text-left">
+                                Satuan
+                            </th>
+                            <th className="w-28 px-2 py-1.5 text-right">
+                                Harga Satuan
+                            </th>
+                            <th className="w-28 px-2 py-1.5 text-right">
+                                Jumlah
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows.map((item, index) => (
+                            <tr key={item.id}>
+                                <td className="px-2 py-1.5 text-center text-muted-foreground">
+                                    {index + 1}
+                                </td>
+                                <td className="px-2 py-1.5 break-words whitespace-pre-line">
+                                    {item.description}
+                                </td>
+                                <td className="px-2 py-1.5 text-right tabular-nums">
+                                    {formatNumber(item.volume ?? 0)}
+                                </td>
+                                <td className="truncate px-2 py-1.5">
+                                    {item.unit}
+                                </td>
+                                <td className="px-2 py-1.5 text-right tabular-nums">
+                                    {formatNumber(item.unit_price ?? 0)}
+                                </td>
+                                <td className="px-2 py-1.5 text-right font-medium tabular-nums">
+                                    {formatNumber(amount(item))}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                    <tfoot className="sticky bottom-0 bg-muted font-semibold">
+                        <tr>
+                            <td colSpan={5} className="px-2 py-1.5 text-right">
+                                Total ({rows.length} item)
+                            </td>
+                            <td className="px-2 py-1.5 text-right tabular-nums">
+                                {formatNumber(
+                                    rows.reduce(
+                                        (sum, item) => sum + amount(item),
+                                        0,
+                                    ),
+                                )}
+                            </td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
     );
 }
 
@@ -1136,7 +1444,10 @@ function History({ card }: { card: CashCard }) {
     }
 
     return (
-        <ul className="space-y-1.5 text-sm">
+        <ul className="space-y-1.5 text-xs">
+            <li className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                Riwayat
+            </li>
             {rows.map((row, index) => (
                 <li
                     key={index}
