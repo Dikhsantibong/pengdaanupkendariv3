@@ -325,7 +325,7 @@ Catatan tambahan di bawahnya: pengadaan juga dapat dibuat langsung oleh TL Penga
 Dashboard
 
 Pengadaan
-├── Perencanaan Anggaran         (hak menu; PRK induk per jenis anggaran)
+├── Perencanaan Anggaran         (hak menu; PRK induk per jenis anggaran; pagu bulanan cash card & pengadaan)
 ├── Request COA                  (hak menu; pengajuan COA Staf/TL & edit/aktivasi Keuangan)
 ├── Buat Perencanaan Pengadaan   (hak: Buat perencanaan pengadaan; label "Usulkan Pekerjaan" bagi pengusul)
 ├── Usulan Pekerjaan             (hak menu)
@@ -1583,6 +1583,14 @@ Menu **Cash Card** (`/cash-card`, halaman `cash-cards/index`) untuk pengajuan ca
   - **Cash Card:** satu baris per cash card. Kolom: Nomor, Judul, UL, Unit/Central, Volume, Satuan (atau "Rincian (n item)"), Nilai, Status, Pengusul, Manager UL beserta tanggal dan catatannya, PIC Keuangan, PRK, COA, TL Keuangan, dan tanggal selesai.
   - **Rincian Pekerjaan:** satu baris per item rincian. Kolom: Nomor dan judul cash card, uraian, volume, satuan, harga satuan, dan jumlah.
 - **Hak akses:** `App\Policies\CashCardPolicy`. Pembatasan peran khusus cash card ada di middleware `ConfineCashCardRoles`. Menu Cash Card juga muncul di sidebar grup Pengadaan untuk Administrator dan Keuangan.
+- **Pagu & Sisa Anggaran Cash Card** (di halaman Cash Card, yang menjadi dashboard Pengusul UL dan Manager UL):
+  - Pagunya **satu pagu gabungan per bulan**, diinput **hanya oleh bagian Anggaran** di Perencanaan Anggaran (lihat *Pagu Anggaran Bulanan*). Pagu yang sama dipakai bersama oleh cash card dan pengadaan.
+  - Kartu kecil: **Pagu {tahun}** (akumulasi 12 bulan), **Terpakai {tahun}** (persentase serapan, dengan rincian cash card dan pengadaan), **Sisa Anggaran {tahun}**, dan **Sisa {bulan}**. Bulan yang dipakai adalah bulan dari filter periode, atau bulan berjalan.
+  - Tautan *Lihat pagu & sisa anggaran per bulan* membuka pagu, terpakai, dan sisa tiap bulan.
+  - Tahunnya mengikuti filter Tahun, atau tahun berjalan.
+  - **Pagu berkurang oleh cash card yang sudah Selesai diproses TL Keuangan** (sesuai periode cash card) **dan oleh pengadaan yang pembayarannya lunas**. Cash card lama tanpa periode dihitung pada bulan selesai diprosesnya.
+  - Bila cash card yang sudah selesai dikembalikan ke pengusul, nilainya kembali ke sisa.
+  - Sisa yang minus (melebihi pagu) tampil merah.
 - **Rute** (`routes/cash-card.php`, nama `cash-cards.*`): `index`, `store`, `update`, `destroy`, `approve` (`setujui`), `return` (`kembalikan`), `finance` (`keuangan`), `process` (`proses`), `settings` (`pengaturan`).
 
 #### Dashboard Manager UP (layout khusus)
@@ -1967,6 +1975,32 @@ Bagian **Request Penilaian Vendor** ada di halaman Penilaian Penyedia, di atas d
     - baris TOTAL.
   - Ekspor mengikuti filter dan pencarian yang sedang aktif.
 - **Test:** `BudgetPlanTest`, mencakup kolom baru, pilihan yang tidak dikenal, isi berkas Excel, dan hak unduh.
+
+### Pagu Anggaran Bulanan (dipakai Cash Card dan Pengadaan)
+
+- **Bagian atas halaman Perencanaan Anggaran**, panel *Pagu Anggaran Bulanan* (komponen `resources/js/components/monthly-budget.tsx`):
+  - Pilihan tahun, lalu tabel 12 bulan berisi **Pagu**, **Cash Card Selesai**, **Pengadaan Lunas**, **Total Terpakai**, **Sisa Anggaran**, dan **Serapan (%)**, dengan baris **Total {tahun}**.
+  - Kartu kecil akumulasi tahunan: Pagu, Terpakai, Sisa Anggaran tahun itu, dan Sisa bulan berjalan. Kartu ikut berubah saat angka sedang diketik.
+- **Siapa yang mengisi:** **hanya peran Anggaran** (akun Haskar Udin), lewat tombol **Simpan Pagu**.
+  - Pemeriksaannya memakai `MonthlyBudget::isKeptBy()`, di controller dan di prop `canManageBudget`.
+  - Administrator pun hanya melihat, walau tetap bisa mengelola baris PRK.
+  - Pemegang `menu.budget-plans` lainnya hanya melihat.
+- **Cara menghitung** (`MonthlyBudget::summary()`):
+  - Terpakai per bulan = nilai cash card berstatus *Selesai* pada periode bulan itu + nilai pengadaan yang **pembayarannya lunas** (`payment_completed_at`) pada bulan itu.
+  - Nilai pengadaan = nilai setelah negosiasi, atau HPE bila belum ada.
+  - Sisa per bulan = pagu − terpakai. Sisa per tahun = jumlah pagu 12 bulan − jumlah terpakai.
+- **Data:**
+  - Tabel `monthly_budgets` (`year`, `month`, `pagu_value`, `updated_by`; unik per tahun+bulan), dibuat oleh migrasi `2026_12_06_192833_create_monthly_budgets_table`.
+  - Bulan yang dikosongkan bernilai 0.
+- **Rute:** `PUT /perencanaan-anggaran/pagu-bulanan` (`budget-plans.monthly-budget`, `MonthlyBudgetController@update`). Rute ini memakai middleware `can:budget-plans.manage`, ditambah pemeriksaan peran Anggaran. Tahun yang tampil dipilih lewat parameter `tahun_pagu` di halaman Perencanaan Anggaran.
+- **Test:** `MonthlyBudgetTest`, mencakup:
+  - simpan dan ubah pagu;
+  - validasi;
+  - hak akses (hanya Anggaran; Administrator, Keuangan, TL Pengadaan, Manager UL, dan Pengusul UL ditolak);
+  - hanya cash card Selesai yang mengurangi pagu, termasuk pagu minus dan cash card lama tanpa periode;
+  - pengadaan lunas mengurangi pagu pada bulan pelunasannya, dengan nilai setelah nego atau HPE, sedangkan yang belum lunas tidak;
+  - nilai kembali ke sisa bila cash card dikembalikan;
+  - tampilan di Perencanaan Anggaran dan Cash Card.
 
 ### Request COA & Aktivasi COA (Staf/TL & Keuangan)
 
@@ -3477,6 +3511,11 @@ Langkah **Pelaksana** di tahap Pelaksanaan diubah sebagai berikut.
 - Menggantikan seluruh 26 dialog konfirmasi bawaan browser (`window.confirm`) di 21 file komponen dan halaman dengan modal konfirmasi korporat terpusat (`ConfirmDialogHost` yang terpasang pada root di [app.tsx](file:///d:/PROJECT_GROUP/Pengadaanv3/resources/js/app.tsx), helper `confirmAction` pada [confirm-dialog.tsx](file:///d:/PROJECT_GROUP/Pengadaanv3/resources/js/components/confirm-dialog.tsx), dan antrean state FIFO murni pada [confirm-store.ts](file:///d:/PROJECT_GROUP/Pengadaanv3/resources/js/lib/confirm-store.ts)).
 - Tampilan mengacu pada Bab 9 *Panduan Desain & UI* dan [DESIGN.md](file:///d:/PROJECT_GROUP/Pengadaanv3/DESIGN.md): permukaan kartu putih `bg-card border-border`, strip aksen 2px di atas (`bg-destructive` untuk tindakan hapus/arsip/nonaktifkan/batalkan dan `bg-primary` untuk pemulihan), lencana ikon Lucide (`AlertTriangle` / `CircleHelp`), micro-label `.section-label`, judul dan deskripsi formal, serta bar footer `bg-muted/35 border-t` yang menempatkan fokus awal pada tombol **Batal** untuk aksi destruktif.
 
+### Penataan Gaya Korporat Dashboard Manager (7 Desember 2026)
+
+- Menghilangkan banner gelap dengan efek grid, cahaya kabur (`blur-3xl`), oranye/cyan keras, dan kaca transparan di panel selamat datang [dashboard.tsx](file:///d:/PROJECT_GROUP/Pengadaanv3/resources/js/pages/manager/dashboard.tsx), menggantinya dengan `PageHeader` standar korporat dan 4 kartu KPI teratas (`HeadlineKpiCard`) bermuatan strip aksen 2px, lencana ikon Lucide, serta latar putih `bg-card` sesuai Bab 9 dan [DESIGN.md](file:///d:/PROJECT_GROUP/Pengadaanv3/DESIGN.md).
+- Membersihkan warna pastel pelangi pada kartu **Alur Proses Pengadaan** (`ProcessFlow` kini menggunakan `bg-card` dengan garis kiri tipis `border-l-2` memakai token `--viz-*`) serta mengganti class warna di luar palet (`amber-*`, `emerald-*`, `indigo-*`, `sky-*`) menjadi token semantik `status-berjalan`, `status-selesai`, dan `status-batal`.
+
 ### PIC Pelaksana Amandemen & Hapus DO / Amandemen yang Belum Terbit (28 November 2026)
 
 **Penunjukan PIC Pelaksana Amandemen**
@@ -3589,3 +3628,17 @@ DO dan amandemen kini berjalan dengan alur yang **sama**:
 - Pengembalian lama TL Keuangan ke Staf Keuangan (rute `cash-cards.return-finance`) **dihapus**; semua pengembalian lewat `cash-cards.return`.
 - **Migrasi:** `2026_12_04_033514_record_who_returned_a_cash_card` (`returned_by`, `returned_at`, `returned_from`, `return_note`).
 - **Test:** `CashCardTest::test_only_tl_keuangan_returns_an_approved_card_to_its_pengusul_to_be_fixed_even_once_processed` (baru); alur utama di `test_a_card_goes_from_the_pengusul_through_the_manager_and_keuangan_to_tl_keuangan` disesuaikan (TL Keuangan mengembalikan ke pengusul).
+
+### Pagu Anggaran Bulanan & Sisa Anggaran Cash Card (7 Desember 2026)
+
+- Bagian **Anggaran** menginput **satu pagu per bulan** di Perencanaan Anggaran. Halaman itu menampilkan sisa anggaran per bulan dan per tahun, serta kartu kecil akumulasi tahunan.
+- Pagu yang sama dipakai **Cash Card**: berkurang otomatis setiap cash card **Selesai diproses** TL Keuangan, sesuai periode cash card. Halaman Cash Card menampilkan kartu kecil Pagu, Terpakai, Sisa Anggaran tahun itu, Sisa bulan itu, dan rincian per bulan.
+- **Migrasi:** `2026_12_06_192833_create_monthly_budgets_table`.
+- **Test:** `MonthlyBudgetTest` (baru, 7 test). `CashCardTest` dan `BudgetPlanTest` tetap lulus.
+
+### Pagu Hanya Diinput Anggaran, Dipakai Juga oleh Pengadaan (7 Desember 2026)
+
+- Pagu bulanan **hanya bisa diinput peran Anggaran**. Administrator dan peran lain hanya melihat.
+- Pagu yang sama kini juga **dipakai pengadaan**: setiap pengadaan yang **pembayarannya lunas** mengurangi pagu pada bulan pelunasannya, dengan nilai setelah nego atau HPE.
+- Tabel pagu memisahkan kolom *Cash Card Selesai*, *Pengadaan Lunas*, dan *Total Terpakai*. Kartu Terpakai menampilkan rincian keduanya.
+- **Test:** `MonthlyBudgetTest`, dengan test baru `test_procurements_paid_in_full_spend_the_pagu_of_the_month_they_were_paid` dan `test_only_the_anggaran_role_sets_the_pagu`.

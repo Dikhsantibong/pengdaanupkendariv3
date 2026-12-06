@@ -12,11 +12,13 @@ import {
     Layers,
     PlayCircle,
     Truck,
+    UserCircle2,
     Wallet,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { VIZ } from '@/components/charts/chart-kit';
 import {
     DashboardFilterBar,
     Panel,
@@ -30,6 +32,7 @@ import type {
     TablePage,
     TableQuery,
 } from '@/components/dashboard/analytics';
+import { PageHeader } from '@/components/page-header';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
     formatCompactCurrency,
@@ -138,14 +141,14 @@ type ManagerDashboardProps = {
     tableQuery: TableQuery;
 };
 
-/** The colour of each step of the journey. */
-const TONES: Record<string, string> = {
-    usulan: 'border-l-slate-400 bg-slate-500/5',
-    warning: 'border-l-amber-500 bg-amber-500/5',
-    perencanaan: 'border-l-sky-500 bg-sky-500/5',
-    pelaksanaan: 'border-l-blue-600 bg-blue-600/5',
-    keuangan: 'border-l-indigo-700 bg-indigo-700/5',
-    selesai: 'border-l-emerald-600 bg-emerald-600/5',
+/** Semantic left-border accent for each workflow step using corporate tokens. */
+const STEP_ACCENTS: Record<string, string> = {
+    usulan: VIZ.grey,
+    warning: VIZ.red,
+    perencanaan: VIZ.sky,
+    pelaksanaan: VIZ.blue,
+    keuangan: VIZ.navy,
+    selesai: VIZ.green,
 };
 
 /** A share as a whole percentage, safe for zero. */
@@ -191,68 +194,72 @@ export default function ManagerDashboard(props: ManagerDashboardProps) {
             <Head title="Dashboard Manager" />
 
             <div className="flex flex-col gap-5 p-4 md:p-6">
-                <section className="relative overflow-hidden rounded-xl bg-[#0A1A33] text-white shadow-sm">
-                    <div
-                        aria-hidden
-                        className="pointer-events-none absolute inset-0 [background-image:linear-gradient(#5B8BC9_1px,transparent_1px),linear-gradient(90deg,#5B8BC9_1px,transparent_1px)] [background-size:32px_32px] opacity-[0.08]"
-                    />
-                    <div
-                        aria-hidden
-                        className="pointer-events-none absolute -top-24 -right-24 size-80 rounded-full bg-[#19B5E8]/25 blur-3xl"
-                    />
-                    <div className="relative flex flex-col gap-6 p-5 md:p-7">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                                <p className="text-xs font-semibold tracking-[0.2em] text-[#F5A623] uppercase">
-                                    Monitoring Manager UP
-                                </p>
-                                <h1 className="mt-1 text-2xl font-bold md:text-3xl">
-                                    Selamat datang, {auth.user.name}
-                                </h1>
-                                <p className="mt-1 text-sm text-white/70">
-                                    Seluruh proses pengadaan UP Kendari
-                                </p>
-                            </div>
-                            <div className="flex flex-col items-end gap-2 text-xs">
-                                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 font-medium">
-                                    <Eye className="size-3.5" />
-                                    Mode pantau
+                <PageHeader
+                    eyebrow="SIM-SCM UP Kendari · Monitoring Manager UP"
+                    title={`Selamat datang, ${auth.user.name}`}
+                    description="Seluruh proses pengadaan UP Kendari"
+                    actions={
+                        <>
+                            <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary/70 px-3 py-1.5 text-xs font-medium text-secondary-foreground">
+                                <Eye className="size-3.5 text-primary" />
+                                Mode pantau
+                            </span>
+                            <span className="flex items-center gap-2 rounded-md border border-border bg-card px-3 py-1.5 text-xs">
+                                <UserCircle2 className="size-4 text-muted-foreground" />
+                                <span className="leading-tight">
+                                    <span className="block font-semibold text-foreground">
+                                        {account.role}
+                                    </span>
+                                    {account.division && (
+                                        <span className="block text-muted-foreground">
+                                            {account.division}
+                                        </span>
+                                    )}
                                 </span>
-                                <span className="text-white/60">
-                                    {account.role}
-                                </span>
-                            </div>
-                        </div>
+                            </span>
+                        </>
+                    }
+                />
 
-                        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                            <HeroFigure
-                                icon={Layers}
-                                label="Total Pengadaan"
-                                value={formatNumber(headline.total)}
-                            />
-                            <HeroFigure
-                                icon={PlayCircle}
-                                label="Berjalan"
-                                value={formatNumber(headline.running)}
-                                note={`${headline.pending} pending`}
-                            />
-                            <HeroFigure
-                                icon={CheckCircle2}
-                                label="Selesai"
-                                value={formatNumber(headline.completed)}
-                                note={`${percent(headline.completed, headline.total)}% dari total`}
-                            />
-                            <HeroFigure
-                                icon={Wallet}
-                                label="Nilai Kontrak"
-                                value={formatCompactCurrency(
-                                    headline.contractValue,
-                                )}
-                                note={`HPE ${formatCompactCurrency(headline.hpeValue)}`}
-                            />
-                        </div>
-                    </div>
-                </section>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <HeadlineKpiCard
+                        icon={Layers}
+                        label="Total Pengadaan"
+                        value={formatNumber(headline.total)}
+                        accent={VIZ.blue}
+                        iconClassName="bg-primary/10 text-primary"
+                        note={
+                            headline.cancelled > 0
+                                ? `${formatNumber(headline.cancelled)} dibatalkan`
+                                : 'Seluruh tahapan'
+                        }
+                    />
+                    <HeadlineKpiCard
+                        icon={PlayCircle}
+                        label="Berjalan"
+                        value={formatNumber(headline.running)}
+                        accent={VIZ.yellow}
+                        iconClassName="bg-status-berjalan-surface text-status-berjalan"
+                        note={`${formatNumber(headline.pending)} pending`}
+                    />
+                    <HeadlineKpiCard
+                        icon={CheckCircle2}
+                        label="Selesai"
+                        value={formatNumber(headline.completed)}
+                        accent={VIZ.green}
+                        iconClassName="bg-status-selesai-surface text-status-selesai"
+                        note={`${percent(headline.completed, headline.total)}% dari total`}
+                    />
+                    <HeadlineKpiCard
+                        icon={Wallet}
+                        label="Nilai Kontrak"
+                        value={formatCompactCurrency(headline.contractValue)}
+                        accent={VIZ.navy}
+                        iconClassName="bg-secondary text-secondary-foreground"
+                        note={`HPE ${formatCompactCurrency(headline.hpeValue)}`}
+                        long
+                    />
+                </div>
 
                 <Tabs
                     value={tab}
@@ -346,28 +353,54 @@ export default function ManagerDashboard(props: ManagerDashboardProps) {
     );
 }
 
-function HeroFigure({
+function HeadlineKpiCard({
     icon: Icon,
     label,
     value,
     note,
+    accent,
+    iconClassName,
+    long = false,
 }: {
     icon: LucideIcon;
     label: string;
     value: string;
     note?: string;
+    accent: string;
+    iconClassName: string;
+    long?: boolean;
 }) {
     return (
-        <div className="rounded-lg border border-white/10 bg-white/[0.06] p-4 backdrop-blur-sm">
-            <div className="flex items-center gap-2 text-xs text-white/70">
-                <Icon className="size-4 text-[#19B5E8]" />
-                {label}
+        <section className="@container relative flex min-w-0 flex-col overflow-hidden rounded-md border border-border bg-card p-4 pt-[1.1rem]">
+            <span
+                className="absolute inset-x-0 top-0 h-0.5"
+                style={{ backgroundColor: accent }}
+            />
+            <div className="flex items-start justify-between gap-3">
+                <p className="section-label">{label}</p>
+                <span
+                    className={cn(
+                        'flex size-8 shrink-0 items-center justify-center rounded-md',
+                        iconClassName,
+                    )}
+                >
+                    <Icon className="size-4" />
+                </span>
             </div>
-            <p className="mt-2 text-2xl font-bold tabular-nums md:text-3xl">
+            <p
+                className={cn(
+                    'tabular mt-1 leading-tight font-semibold tracking-tight text-foreground',
+                    long
+                        ? 'text-[clamp(1.125rem,7.5cqi,1.625rem)] [overflow-wrap:anywhere]'
+                        : 'text-[1.625rem]',
+                )}
+            >
                 {value}
             </p>
-            {note && <p className="mt-0.5 text-xs text-white/60">{note}</p>}
-        </div>
+            {note && (
+                <p className="mt-1.5 text-xs text-muted-foreground">{note}</p>
+            )}
+        </section>
     );
 }
 
@@ -375,20 +408,22 @@ function Figure({
     label,
     value,
     tone = 'text-foreground',
+    surface = 'subtle',
 }: {
     label: string;
     value: ReactNode;
     tone?: string;
+    surface?: 'card' | 'subtle';
 }) {
     return (
-        <div className="rounded-md border border-border px-3 py-2.5">
+        <div
+            className={cn(
+                'rounded-md border border-border px-3 py-2.5',
+                surface === 'card' ? 'bg-card' : 'bg-background',
+            )}
+        >
             <p className="text-xs text-muted-foreground">{label}</p>
-            <p
-                className={cn(
-                    'mt-0.5 text-lg font-semibold tabular-nums',
-                    tone,
-                )}
-            >
+            <p className={cn('tabular mt-0.5 text-lg font-semibold', tone)}>
                 {value}
             </p>
         </div>
@@ -414,18 +449,26 @@ function ProcessFlow({ steps }: { steps: Step[] }) {
                 {steps.map((step, index) => (
                     <li
                         key={step.key}
-                        className={cn(
-                            'flex flex-col justify-between rounded-md border border-l-4 border-border p-3',
-                            TONES[step.tone],
-                        )}
+                        className="flex flex-col justify-between rounded-md border border-l-2 border-border bg-card p-3"
+                        style={{
+                            borderLeftColor:
+                                STEP_ACCENTS[step.tone] ?? VIZ.grey,
+                        }}
                     >
-                        <span className="text-[11px] font-semibold text-muted-foreground">
+                        <span className="tabular text-[11px] font-semibold text-muted-foreground">
                             {index + 1}
                         </span>
-                        <span className="mt-1 text-xs leading-snug font-medium">
+                        <span className="mt-1 text-xs leading-snug font-medium text-foreground">
                             {step.label}
                         </span>
-                        <span className="mt-2 text-2xl font-bold tabular-nums">
+                        <span
+                            className={cn(
+                                'tabular mt-2 text-2xl font-semibold',
+                                step.total > 0
+                                    ? 'text-foreground'
+                                    : 'text-muted-foreground/55',
+                            )}
+                        >
                             {formatNumber(step.total)}
                         </span>
                     </li>
@@ -494,10 +537,10 @@ function RequestsPanel({
                             <td className="py-2 text-right tabular-nums">
                                 {row.counts.process}
                             </td>
-                            <td className="py-2 text-right font-semibold text-amber-600 tabular-nums">
+                            <td className="py-2 text-right font-semibold text-status-berjalan tabular-nums">
                                 {row.counts.waiting}
                             </td>
-                            <td className="py-2 text-right font-semibold text-emerald-600 tabular-nums">
+                            <td className="py-2 text-right font-semibold text-status-selesai tabular-nums">
                                 {row.counts.issued}
                             </td>
                         </tr>
@@ -530,7 +573,7 @@ function PaymentsPanel({
                     <Figure
                         label={`Lunas · ${payments.paid} pekerjaan`}
                         value={formatCurrency(paidValue)}
-                        tone="text-emerald-600"
+                        tone="text-status-selesai"
                     />
                 </div>
             </div>
@@ -546,12 +589,12 @@ function CoaPanel({ coa }: { coa: ManagerOverviewData['coa'] }) {
                 <Figure
                     label="Menunggu aktivasi Keuangan"
                     value={coa.pending}
-                    tone="text-amber-600"
+                    tone="text-status-berjalan"
                 />
                 <Figure
                     label="Aktif"
                     value={coa.active}
-                    tone="text-emerald-600"
+                    tone="text-status-selesai"
                 />
             </div>
         </Panel>
@@ -569,10 +612,10 @@ function OverduePanel({
             action={
                 <span
                     className={cn(
-                        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold',
+                        'inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-xs font-semibold',
                         overdue.total > 0
-                            ? 'bg-destructive/10 text-destructive'
-                            : 'bg-emerald-500/10 text-emerald-600',
+                            ? 'bg-status-batal-surface text-status-batal'
+                            : 'bg-status-selesai-surface text-status-selesai',
                     )}
                 >
                     <AlarmClock className="size-3.5" />
@@ -676,6 +719,7 @@ function BudgetSection({
         <>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
                 <Figure
+                    surface="card"
                     label="Baris PRK"
                     value={
                         <span className="inline-flex items-center gap-1.5">
@@ -685,22 +729,26 @@ function BudgetSection({
                     }
                 />
                 <Figure
+                    surface="card"
                     label="Nilai Rencana"
                     value={formatCompactCurrency(budget.planned)}
                 />
                 <Figure
+                    surface="card"
                     label="Nilai PO"
                     value={formatCompactCurrency(budget.po)}
                 />
                 <Figure
+                    surface="card"
                     label={`Realisasi · ${absorbed}%`}
                     value={formatCompactCurrency(budget.realization)}
-                    tone="text-emerald-600"
+                    tone="text-status-selesai"
                 />
                 <Figure
+                    surface="card"
                     label="PRK belum diusulkan"
                     value={formatNumber(budget.unproposed)}
-                    tone="text-amber-600"
+                    tone="text-status-berjalan"
                 />
             </div>
 

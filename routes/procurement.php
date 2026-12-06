@@ -6,6 +6,7 @@ use App\Http\Controllers\CoaRequestController;
 use App\Http\Controllers\DocumentArchiveController;
 use App\Http\Controllers\ExecutionController;
 use App\Http\Controllers\MonitoringController;
+use App\Http\Controllers\MonthlyBudgetController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PlanningController;
 use App\Http\Controllers\ProcurementArchiveController;
@@ -190,6 +191,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('can:menu.budget-plans')->name('budget-plans.export');
     Route::middleware('can:budget-plans.manage')->group(function () {
         Route::post('perencanaan-anggaran', [BudgetPlanController::class, 'store'])->name('budget-plans.store');
+        // The monthly pagu the cash cards spend; before {budgetPlan}, which would catch it.
+        Route::put('perencanaan-anggaran/pagu-bulanan', [MonthlyBudgetController::class, 'update'])->name('budget-plans.monthly-budget');
         Route::put('perencanaan-anggaran/{budgetPlan}', [BudgetPlanController::class, 'update'])->name('budget-plans.update');
         Route::delete('perencanaan-anggaran/{budgetPlan}', [BudgetPlanController::class, 'destroy'])->name('budget-plans.destroy');
     });

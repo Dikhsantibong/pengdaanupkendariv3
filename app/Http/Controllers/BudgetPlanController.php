@@ -7,6 +7,7 @@ use App\Enums\Permission;
 use App\Http\Requests\BudgetPlanRequest;
 use App\Models\BudgetPlan;
 use App\Models\BudgetSource;
+use App\Models\MonthlyBudget;
 use App\Models\WorkDirector;
 use App\Support\BudgetPlanExport;
 use Illuminate\Database\Eloquent\Builder;
@@ -103,6 +104,11 @@ class BudgetPlanController extends Controller
                 ->map(fn (WorkDirector $director): array => ['value' => $director->id, 'label' => $director->name])
                 ->all(),
             'canManage' => $request->user()->hasPermission(Permission::ManageBudgetPlans),
+            // The monthly pagu the cash cards and procurements spend, and
+            // what is left of it; set by the Anggaran role only.
+            'monthlyBudget' => MonthlyBudget::summary($this->budgetYear($request)),
+            'canManageBudget' => MonthlyBudget::isKeptBy($request->user()),
+            'budgetYears' => MonthlyBudget::years(),
         ]);
     }
 
@@ -335,5 +341,15 @@ class BudgetPlanController extends Controller
             })
             ->orderBy('prk_induk')
             ->orderBy('id');
+    }
+
+    /**
+     * The year of the monthly pagu on screen: the one asked for, or this year.
+     */
+    private function budgetYear(Request $request): int
+    {
+        $year = (int) $request->query('tahun_pagu', 0);
+
+        return $year >= 2000 && $year <= 2100 ? $year : (int) now()->year;
     }
 }

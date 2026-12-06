@@ -22,6 +22,11 @@ import { CurrencyInput } from '@/components/currency-input';
 import { DataPagination } from '@/components/data-pagination';
 import { EmptyState } from '@/components/empty-state';
 import InputError from '@/components/input-error';
+import {
+    MonthlyBudgetCards,
+    MonthlyRemainingGrid,
+} from '@/components/monthly-budget';
+import type { MonthlyBudgetSummary } from '@/components/monthly-budget';
 import { PageHeader } from '@/components/page-header';
 import { MONTHS } from '@/components/period-filter';
 import { ItemListCard } from '@/components/procurement/item-list-card';
@@ -147,6 +152,7 @@ type PageProps = {
     prkOptions: PrkOption[];
     coaOptions: CoaOption[];
     settings: Settings | null;
+    budget: MonthlyBudgetSummary;
 };
 
 const STATE_TONES: Record<string, string> = {
@@ -195,6 +201,7 @@ export default function CashCardIndex(props: PageProps) {
         account,
         canCreate,
         settings,
+        budget,
     } = props;
     const [search, setSearch] = useState(filters.search ?? '');
     const [editing, setEditing] = useState<CashCard | null>(null);
@@ -296,6 +303,12 @@ export default function CashCardIndex(props: PageProps) {
                         </li>
                     ))}
                 </ol>
+
+                {/* The pagu Anggaran sets, spent by processed cards. */}
+                <section className="space-y-2">
+                    <MonthlyBudgetCards budget={budget} month={filters.month} />
+                    <MonthlyRemainingGrid budget={budget} />
+                </section>
 
                 {settings && <SettingsPanel settings={settings} />}
 

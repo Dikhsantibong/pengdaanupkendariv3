@@ -33,4 +33,15 @@ class CashCardFactory extends Factory
             'proposed_by' => User::factory(),
         ];
     }
+
+    /**
+     * Indicate that TL Keuangan processed it: it spends the pagu.
+     */
+    public function processed(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'state' => CashCardState::Selesai,
+            'processed_at' => now(),
+        ]);
+    }
 }

@@ -10,6 +10,7 @@ use App\Models\BudgetPlan;
 use App\Models\CashCard;
 use App\Models\CashCardItem;
 use App\Models\CoaRequest;
+use App\Models\MonthlyBudget;
 use App\Models\User;
 use App\Services\CashCardService;
 use App\Support\CashCardExport;
@@ -69,6 +70,9 @@ class CashCardController extends Controller
             'canCreate' => $user->can('create', CashCard::class),
             'locations' => $group?->locations() ?? [],
             'periodYears' => CashCard::periodYears(),
+            // The monthly pagu set by Anggaran, spent by processed cards and
+            // paid procurements: for the year filtered on, or this year.
+            'budget' => MonthlyBudget::summary($filters['year'] ?? (int) now()->year),
             // The years to filter by: those cards are for, and around now.
             'filterYears' => CashCard::query()->visibleTo($user)->whereNotNull('period_year')->distinct()->pluck('period_year')
                 ->map(fn (mixed $year): int => (int) $year)

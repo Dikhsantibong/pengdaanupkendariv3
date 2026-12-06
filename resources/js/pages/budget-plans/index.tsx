@@ -6,6 +6,11 @@ import { confirmAction } from '@/components/confirm-dialog';
 import { CurrencyInput } from '@/components/currency-input';
 import { EmptyState } from '@/components/empty-state';
 import InputError from '@/components/input-error';
+import {
+    MonthlyBudgetTable,
+    visitBudgetYear,
+} from '@/components/monthly-budget';
+import type { MonthlyBudgetSummary } from '@/components/monthly-budget';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import {
@@ -182,6 +187,9 @@ export default function BudgetPlansIndex({
     budgetTypes = [],
     workDirectors,
     canManage,
+    monthlyBudget,
+    budgetYears = [],
+    canManageBudget = false,
 }: {
     plans: BudgetPlan[];
     totals: Totals;
@@ -190,6 +198,9 @@ export default function BudgetPlansIndex({
     budgetTypes?: BudgetTypeOption[];
     workDirectors: Option[];
     canManage: boolean;
+    monthlyBudget: MonthlyBudgetSummary;
+    budgetYears?: number[];
+    canManageBudget?: boolean;
 }) {
     const [search, setSearch] = useState(filters.cari);
     const [editing, setEditing] = useState<BudgetPlan | null>(null);
@@ -223,13 +234,22 @@ export default function BudgetPlansIndex({
     const activeOption =
         resolvedTypes.find((t) => t.value === activeType) ?? resolvedTypes[0];
 
+    // Another tab or filter keeps the pagu year on screen.
+    const keepBudgetYear =
+        monthlyBudget.year !== new Date().getFullYear()
+            ? { tahun_pagu: monthlyBudget.year }
+            : {};
+
     const switchType = (nextType: string) => {
         router.get(
             budgetPlans.index.url({
                 query: {
+                    ...keepBudgetYear,
                     jenis: nextType,
                     ...(filters.cari ? { cari: filters.cari } : {}),
-                    ...(filters.bidang !== null ? { bidang: filters.bidang } : {}),
+                    ...(filters.bidang !== null
+                        ? { bidang: filters.bidang }
+                        : {}),
                 },
             }),
             {},
@@ -244,6 +264,7 @@ export default function BudgetPlansIndex({
         router.get(
             budgetPlans.index.url({
                 query: {
+                    ...keepBudgetYear,
                     jenis: activeType,
                     ...(cari.trim() !== '' ? { cari: cari.trim() } : {}),
                     ...(bidang !== ALL ? { bidang } : {}),
@@ -318,7 +339,10 @@ export default function BudgetPlansIndex({
                                             <ChevronDown className="size-4 opacity-50" />
                                         </Button>
                                     </DropdownMenuTrigger>
-                                    <DropdownMenuContent align="end" className="w-72">
+                                    <DropdownMenuContent
+                                        align="end"
+                                        className="w-72"
+                                    >
                                         <DropdownMenuLabel className="section-label px-2 py-1.5">
                                             Pilih Jenis Anggaran
                                         </DropdownMenuLabel>
@@ -327,7 +351,9 @@ export default function BudgetPlansIndex({
                                             <DropdownMenuItem
                                                 key={option.value}
                                                 onClick={() =>
-                                                    openCreateModal(option.value)
+                                                    openCreateModal(
+                                                        option.value,
+                                                    )
                                                 }
                                             >
                                                 {option.label}
@@ -340,6 +366,22 @@ export default function BudgetPlansIndex({
                     }
                 />
 
+                {/* The monthly pagu the cash cards spend. */}
+                <MonthlyBudgetTable
+                    key={`${monthlyBudget.year}-${monthlyBudget.updated_at}`}
+                    budget={monthlyBudget}
+                    years={budgetYears}
+                    canManage={canManageBudget}
+                    saveUrl={budgetPlans.monthlyBudget.url()}
+                    onYearChange={(year) =>
+                        visitBudgetYear(
+                            budgetPlans.index.url(),
+                            'tahun_pagu',
+                            year,
+                        )
+                    }
+                />
+
                 {/* Tabs Kategori sesuai spesifikasi DESIGN.md 4.6 */}
                 <Tabs
                     defaultValue={activeOption.value}
@@ -348,7 +390,10 @@ export default function BudgetPlansIndex({
                 >
                     <TabsList className="w-full justify-start overflow-x-auto">
                         {resolvedTypes.map((option) => (
-                            <TabsTrigger key={option.value} value={option.value}>
+                            <TabsTrigger
+                                key={option.value}
+                                value={option.value}
+                            >
                                 {option.label}
                             </TabsTrigger>
                         ))}
@@ -358,7 +403,10 @@ export default function BudgetPlansIndex({
                 {/* StatCard ringkas sesuai spesifikasi DESIGN.md 5.4 */}
                 {!isOperationView ? (
                     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-                        <Summary label="Jumlah PRK" value={String(totals.count)} />
+                        <Summary
+                            label="Jumlah PRK"
+                            value={String(totals.count)}
+                        />
                         <Summary
                             label="Total Rencana AI / Nilai RAB"
                             value={formatCurrency(totals.ai ?? 0)}
@@ -378,7 +426,10 @@ export default function BudgetPlansIndex({
                     </div>
                 ) : (
                     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                        <Summary label="Jumlah PRK" value={String(totals.count)} />
+                        <Summary
+                            label="Jumlah PRK"
+                            value={String(totals.count)}
+                        />
                         <Summary
                             label="Total Pagu"
                             value={formatCurrency(totals.pagu ?? 0)}
@@ -472,7 +523,10 @@ export default function BudgetPlansIndex({
                                     <Th right className="min-w-36">
                                         PAGU
                                     </Th>
-                                    <Th right className="min-w-36 bg-muted/60 font-semibold">
+                                    <Th
+                                        right
+                                        className="min-w-36 bg-muted/60 font-semibold"
+                                    >
                                         SISA PAGU
                                     </Th>
                                     <Th center className="min-w-28">
@@ -495,7 +549,7 @@ export default function BudgetPlansIndex({
                                 {plans.map((plan, index) => (
                                     <tr
                                         key={plan.id}
-                                        className="align-top border-b border-border hover:bg-muted/50 transition-colors"
+                                        className="border-b border-border align-top transition-colors hover:bg-muted/50"
                                     >
                                         <Td className="tabular text-center">
                                             {index + 1}
@@ -509,17 +563,16 @@ export default function BudgetPlansIndex({
                                         <Td className="whitespace-nowrap">
                                             {plan.work_director || '—'}
                                         </Td>
-                                        <Td right>
-                                            {money(plan.pagu_value)}
-                                        </Td>
+                                        <Td right>{money(plan.pagu_value)}</Td>
                                         <Td
                                             right
-                                            className="font-medium tabular bg-muted/20"
+                                            className="tabular bg-muted/20 font-medium"
                                         >
                                             {money(
                                                 plan.remaining_pagu_value ??
                                                     (plan.pagu_value !== null &&
-                                                    plan.realization_value !== null
+                                                    plan.realization_value !==
+                                                        null
                                                         ? plan.pagu_value -
                                                           plan.realization_value
                                                         : null),
@@ -531,9 +584,7 @@ export default function BudgetPlansIndex({
                                         <Td right>
                                             {money(plan.realization_value)}
                                         </Td>
-                                        <Td wide>
-                                            {plan.notes || '—'}
-                                        </Td>
+                                        <Td wide>{plan.notes || '—'}</Td>
                                         {canManage && (
                                             <Td className="text-right whitespace-nowrap">
                                                 <Button
@@ -542,8 +593,11 @@ export default function BudgetPlansIndex({
                                                     onClick={() => {
                                                         setEditing(plan);
                                                         setCreateType(
-                                                            plan.budget_source_id !== null
-                                                                ? String(plan.budget_source_id)
+                                                            plan.budget_source_id !==
+                                                                null
+                                                                ? String(
+                                                                      plan.budget_source_id,
+                                                                  )
                                                                 : plan.budget_type,
                                                         );
                                                         setOpen(true);
@@ -564,9 +618,11 @@ export default function BudgetPlansIndex({
                                     </tr>
                                 ))}
                             </tbody>
-                            <tfoot className="bg-muted/60 border-t border-border font-medium">
+                            <tfoot className="border-t border-border bg-muted/60 font-medium">
                                 <tr>
-                                    <Td className="font-semibold text-center">TOTAL</Td>
+                                    <Td className="text-center font-semibold">
+                                        TOTAL
+                                    </Td>
                                     <Td colSpan={3} />
                                     <Td right className="font-semibold">
                                         {formatCurrency(totals.pagu ?? 0)}
@@ -647,7 +703,7 @@ export default function BudgetPlansIndex({
                                 {plans.map((plan, index) => (
                                     <tr
                                         key={plan.id}
-                                        className="align-top border-b border-border hover:bg-muted/50 transition-colors"
+                                        className="border-b border-border align-top transition-colors hover:bg-muted/50"
                                     >
                                         <Td className="tabular text-center">
                                             {index + 1}
@@ -720,8 +776,11 @@ export default function BudgetPlansIndex({
                                                     onClick={() => {
                                                         setEditing(plan);
                                                         setCreateType(
-                                                            plan.budget_source_id !== null
-                                                                ? String(plan.budget_source_id)
+                                                            plan.budget_source_id !==
+                                                                null
+                                                                ? String(
+                                                                      plan.budget_source_id,
+                                                                  )
                                                                 : plan.budget_type,
                                                         );
                                                         setOpen(true);
@@ -742,9 +801,11 @@ export default function BudgetPlansIndex({
                                     </tr>
                                 ))}
                             </tbody>
-                            <tfoot className="bg-muted/60 border-t border-border font-medium">
+                            <tfoot className="border-t border-border bg-muted/60 font-medium">
                                 <tr>
-                                    <Td className="font-semibold text-center">Total</Td>
+                                    <Td className="text-center font-semibold">
+                                        Total
+                                    </Td>
                                     <Td colSpan={5} />
                                     <Td right className="font-semibold">
                                         {formatCurrency(totals.ai ?? 0)}
@@ -803,7 +864,7 @@ function Th({
     return (
         <th
             className={cn(
-                'border border-border px-3 py-2 align-middle text-[0.6875rem] font-semibold tracking-[0.06em] uppercase text-muted-foreground',
+                'border border-border px-3 py-2 align-middle text-[0.6875rem] font-semibold tracking-[0.06em] text-muted-foreground uppercase',
                 center ? 'text-center' : right ? 'text-right' : 'text-left',
                 wide ? 'min-w-56' : 'max-w-44',
                 className,
@@ -816,7 +877,7 @@ function Th({
 
 function Hint({ children }: { children: ReactNode }) {
     return (
-        <span className="block text-[10px] font-normal normal-case text-muted-foreground">
+        <span className="block text-[10px] font-normal text-muted-foreground normal-case">
             {children}
         </span>
     );
@@ -839,7 +900,7 @@ function Td({
         <td
             colSpan={colSpan}
             className={cn(
-                'border border-border px-3 py-2 whitespace-pre-line text-sm text-foreground',
+                'border border-border px-3 py-2 text-sm whitespace-pre-line text-foreground',
                 right && 'tabular text-right whitespace-nowrap',
                 wide && 'min-w-56',
                 className,
@@ -862,7 +923,7 @@ function Summary({
     return (
         <div
             className={cn(
-                'rounded-md border border-border bg-card p-4 space-y-1',
+                'space-y-1 rounded-md border border-border bg-card p-4',
                 highlight && 'border-l-2 border-l-primary',
             )}
         >
@@ -961,13 +1022,11 @@ function BudgetPlanForm({
                 : null,
             realization_value:
                 data.realization_value === 0 ? null : data.realization_value,
-            ai_plan_value:
-                data.ai_plan_value === 0 ? null : data.ai_plan_value,
+            ai_plan_value: data.ai_plan_value === 0 ? null : data.ai_plan_value,
             aki_plan_value:
                 data.aki_plan_value === 0 ? null : data.aki_plan_value,
             po_value: data.po_value === 0 ? null : data.po_value,
-            invoice_value:
-                data.invoice_value === 0 ? null : data.invoice_value,
+            invoice_value: data.invoice_value === 0 ? null : data.invoice_value,
         }));
 
         const options = {
@@ -1000,7 +1059,10 @@ function BudgetPlanForm({
             )}
         >
             <Label htmlFor={`budget-${name}`} className="section-label">
-                {label} {options.required && <span className="text-destructive">*</span>}
+                {label}{' '}
+                {options.required && (
+                    <span className="text-destructive">*</span>
+                )}
             </Label>
             {options.area ? (
                 <Textarea
@@ -1035,9 +1097,7 @@ function BudgetPlanForm({
                 value={form.data[name]}
                 onValueChange={(value) => form.setData(name, value)}
             />
-            {hint && (
-                <p className="text-xs text-muted-foreground">{hint}</p>
-            )}
+            {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
             <InputError message={form.errors[name]} />
         </div>
     );
@@ -1148,7 +1208,10 @@ function BudgetPlanForm({
                             required: true,
                         })}
                         <div className="grid content-start gap-1.5">
-                            <Label htmlFor="budget-work_director_id" className="section-label">
+                            <Label
+                                htmlFor="budget-work_director_id"
+                                className="section-label"
+                            >
                                 Bidang (Direksi Pekerjaan)
                             </Label>
                             <Select
@@ -1174,7 +1237,9 @@ function BudgetPlanForm({
                                     ))}
                                 </SelectContent>
                             </Select>
-                            <InputError message={form.errors.work_director_id} />
+                            <InputError
+                                message={form.errors.work_director_id}
+                            />
                         </div>
 
                         {text('prk_induk_description', 'Deskripsi PRK', {
@@ -1184,7 +1249,11 @@ function BudgetPlanForm({
                                 'Contoh: PENGADAAN MATERIAL DAN JASA BIDANG OPERASI',
                         })}
 
-                        {money('pagu_value', 'Pagu (Rp)', 'Total pagu anggaran.')}
+                        {money(
+                            'pagu_value',
+                            'Pagu (Rp)',
+                            'Total pagu anggaran.',
+                        )}
 
                         {money(
                             'realization_value',
@@ -1201,7 +1270,7 @@ function BudgetPlanForm({
                                 readOnly
                                 disabled
                                 value={formatCurrency(computedRemainingPagu)}
-                                className="tabular font-semibold text-foreground bg-muted/40"
+                                className="tabular bg-muted/40 font-semibold text-foreground"
                             />
                             <p className="text-xs text-muted-foreground">
                                 Dihitung otomatis: Pagu dikurangi Realisasi.
@@ -1223,13 +1292,18 @@ function BudgetPlanForm({
                     /* Form 4 Bagian untuk Anggaran Investasi */
                     <>
                         <Section title="Program">
-                            {text('district', 'Distrik', { placeholder: 'UPKD' })}
+                            {text('district', 'Distrik', {
+                                placeholder: 'UPKD',
+                            })}
                             {text('prk_induk', 'PRK Induk', {
                                 placeholder: 'Contoh: KD254A0102',
                                 required: true,
                             })}
                             <div className="grid content-start gap-1.5 md:col-span-2">
-                                <Label htmlFor="budget-work_director_id" className="section-label">
+                                <Label
+                                    htmlFor="budget-work_director_id"
+                                    className="section-label"
+                                >
                                     Bidang (Direksi Pekerjaan){' '}
                                     <span className="text-destructive">*</span>
                                 </Label>
@@ -1256,12 +1330,18 @@ function BudgetPlanForm({
                                         ))}
                                     </SelectContent>
                                 </Select>
-                                <InputError message={form.errors.work_director_id} />
+                                <InputError
+                                    message={form.errors.work_director_id}
+                                />
                             </div>
-                            {text('prk_induk_description', 'Deskripsi PRK Induk', {
-                                area: true,
-                                wide: true,
-                            })}
+                            {text(
+                                'prk_induk_description',
+                                'Deskripsi PRK Induk',
+                                {
+                                    area: true,
+                                    wide: true,
+                                },
+                            )}
                             {text(
                                 'sub_program_description',
                                 'Deskripsi Sub Program',
@@ -1344,14 +1424,17 @@ function BudgetPlanForm({
                                     'Lebih dari satu: pisahkan dengan koma',
                             })}
                             {text('payment_dates', 'Tanggal Bayar', {
-                                placeholder:
-                                    'Contoh: 24/06/2026, 21/09/2026',
+                                placeholder: 'Contoh: 24/06/2026, 21/09/2026',
                             })}
                             {text('payment_proof_number', 'Nomor Bukti Bayar')}
-                            {text('payment_progress', 'Keterangan Progres Bayar', {
-                                placeholder: 'Contoh: TERBAYAR 100%',
-                                wide: true,
-                            })}
+                            {text(
+                                'payment_progress',
+                                'Keterangan Progres Bayar',
+                                {
+                                    placeholder: 'Contoh: TERBAYAR 100%',
+                                    wide: true,
+                                },
+                            )}
                         </Section>
                     </>
                 )}
