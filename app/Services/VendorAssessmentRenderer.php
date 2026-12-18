@@ -289,8 +289,56 @@ class VendorAssessmentRenderer
      */
     protected function certificateDocument(VendorAssessment $assessment): string
     {
-        $logo = $this->logo();
         $deco = $this->certificateDecoration();
+
+        return $this->certificateShell(<<<HTML
+            <div class="deco">{$deco}</div>
+            <div class="watermark">UP KENDARI</div>
+            {$this->certificateContent($assessment)}
+        HTML);
+    }
+
+    /**
+     * Every certificate of a year in one PDF, one page each, in the order
+     * given. The frame and watermark are fixed, so they repeat on each page.
+     *
+     * @param  iterable<VendorAssessment>  $assessments
+     */
+    public function certificatesPdf(iterable $assessments): string
+    {
+        $pages = [];
+
+        foreach ($assessments as $assessment) {
+            $assessment->loadMissing(['scores.form', 'scores.aspect']);
+            $pages[] = '<div class="cert-page">'.$this->certificateContent($assessment).'</div>';
+        }
+
+        $deco = $this->certificateDecoration();
+        $html = $this->certificateShell(
+            '<div class="deco">'.$deco.'</div><div class="watermark">UP KENDARI</div>'.implode("\n", $pages),
+        );
+
+        $options = new Options;
+        $options->set('defaultFont', 'DejaVu Sans');
+        $options->set('isRemoteEnabled', false);
+        $options->set('isHtml5ParserEnabled', true);
+        $options->set('isPhpEnabled', false);
+        $options->set('chroot', public_path());
+
+        $dompdf = new Dompdf($options);
+        $dompdf->setPaper('A4', 'portrait');
+        $dompdf->loadHtml($html, 'UTF-8');
+        $dompdf->render();
+
+        return (string) $dompdf->output();
+    }
+
+    /**
+     * The body of one certificate: logo, narrative, table and sign-off.
+     */
+    protected function certificateContent(VendorAssessment $assessment): string
+    {
+        $logo = $this->logo();
         $vendor = e($assessment->vendor_name);
         $project = e($assessment->project);
         $poNumber = e((string) ($assessment->po_number ?? '-'));
@@ -302,9 +350,7 @@ class VendorAssessmentRenderer
 
         [$rows, $levelAverage] = $this->certificateTable($assessment);
 
-        $body = <<<HTML
-            <div class="deco">{$deco}</div>
-            <div class="watermark">UP KENDARI</div>
+        return <<<HTML
             <div class="content">
                 <div class="logo">{$logo}</div>
                 <h1 class="cert-title">LAPORAN KINERJA SUPPLIER</h1>
@@ -350,8 +396,6 @@ class VendorAssessmentRenderer
                 </table>
             </div>
         HTML;
-
-        return $this->certificateShell($body);
     }
 
     /**
@@ -487,6 +531,8 @@ class VendorAssessmentRenderer
             .sign-cert td { text-align: center; padding: 0; font-size: 9pt; }
             .sign-cert .space { height: 40pt; }
             .sign-cert .role { font-weight: bold; color: #000; }
+            .cert-page { page-break-after: always; }
+            .cert-page:last-child { page-break-after: auto; }
         </style>
         </head>
         <body>

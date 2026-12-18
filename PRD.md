@@ -1838,6 +1838,13 @@ Ketentuan tampilan sertifikat:
 - Ditandatangani oleh **Tim Pengadaan** (menggantikan "Kepala Divisi Supply Chain Management").
 - **Tipografi ringkas** setara ukuran Word (± 9pt body, judul 15pt) dengan gaya korporat bersih, diusahakan muat dalam satu halaman A4. Margin diatur pada `@page` sehingga bila isi melebar ke halaman kedua, teksnya tetap berada di dalam margin kertas; ornamen sudut & watermark tetap full-bleed di setiap halaman.
 
+#### Bagikan Sertifikat per Tahun (format chat WhatsApp)
+
+- Di halaman daftar Penilaian Penyedia ada panel **Sertifikat Penilaian per Tahun**: pilih tahun (tahun formulir dibuat, sama dengan filter periode), lalu **Bagikan via WhatsApp** atau **Salin Pesan**.
+- Pilihan isi PDF: **Semua penilaian** (lengkap dan belum lengkap) atau **Hanya yang lengkap** (setiap aspek di setiap lembar sudah dinilai, aturan yang sama dengan penanda "lengkap" pada folder mitra; scope `VendorAssessment::complete()`). Jumlah masing-masing tampil di pilihan, dan pesan chat menyebut isi yang dipilih. Bila belum ada yang lengkap, tombol bagikan disembunyikan.
+- Pesan memakai format chat yang sama dengan "Kirim ke Pengadaan" (Yth Bapak/Ibu, tahun, jumlah sertifikat, Lembar : Akumulasi, tautan, Tim Pengadaan PT PLN Nusantara Power UP Kendari). WhatsApp dibuka tanpa nomor tujuan sehingga penerima dipilih sendiri.
+- Tautan bertanda tangan (`signed`) `penilaian-penyedia/sertifikat-tahunan/{tahun}` (tambahan `?lengkap=1` untuk yang lengkap saja, ikut ditandatangani) (`vendor-assessments.download-yearly-certificates`) membuka **satu PDF berisi seluruh sertifikat tahun itu**, satu halaman per penilaian, urut nama mitra. Tautan dapat dibuka tanpa login; tautan yang diubah ditolak (403), tahun tanpa penilaian 404.
+
 #### Folder per Mitra & Penanda Kelengkapan
 
 - **Daftar = folder per mitra:** daftar Penilaian Penyedia tampil sebagai grid folder kecil, satu folder per mitra/penyedia, sama seperti Arsip Dokumen.
@@ -3642,3 +3649,10 @@ DO dan amandemen kini berjalan dengan alur yang **sama**:
 - Pagu yang sama kini juga **dipakai pengadaan**: setiap pengadaan yang **pembayarannya lunas** mengurangi pagu pada bulan pelunasannya, dengan nilai setelah nego atau HPE.
 - Tabel pagu memisahkan kolom *Cash Card Selesai*, *Pengadaan Lunas*, dan *Total Terpakai*. Kartu Terpakai menampilkan rincian keduanya.
 - **Test:** `MonthlyBudgetTest`, dengan test baru `test_procurements_paid_in_full_spend_the_pagu_of_the_month_they_were_paid` dan `test_only_the_anggaran_role_sets_the_pagu`.
+
+### Bagikan Sertifikat Penilaian per Tahun lewat Chat (18 Desember 2026)
+
+- Panel baru **Sertifikat Penilaian per Tahun** di daftar Penilaian Penyedia: semua sertifikat akumulasi satu tahun digabung dalam satu PDF dan dibagikan lewat WhatsApp dengan format pesan yang sama seperti "Kirim ke Pengadaan", plus tombol Salin Pesan.
+- Rute publik bertanda tangan `vendor-assessments.download-yearly-certificates`; renderer sertifikat dipecah menjadi `certificateContent()` agar sertifikat tunggal dan gabungan memakai tampilan yang sama (`certificatesPdf()`).
+- **Test:** `VendorAssessmentTest::test_every_certificate_of_a_year_is_shared_as_one_signed_pdf` dan `test_the_yearly_certificates_render_one_page_each` (baru); seluruh test penilaian penyedia tetap lulus.
+- **Pilihan lengkap/semua:** panel kini memberi pilihan *Semua penilaian* atau *Hanya yang lengkap*; tautan kedua memakai `?lengkap=1`. Test baru `test_the_yearly_certificates_can_be_limited_to_the_complete_ones`.

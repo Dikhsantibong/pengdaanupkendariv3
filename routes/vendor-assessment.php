@@ -51,6 +51,12 @@ Route::middleware('signed')
     ->get('penilaian-penyedia/{assessment}/unduh-akumulasi', [VendorAssessmentController::class, 'downloadAkumulasi'])
     ->name('vendor-assessments.download-akumulasi');
 
+// Public signed URL: every certificate of a year in one PDF, shared by chat.
+Route::middleware('signed')
+    ->get('penilaian-penyedia/sertifikat-tahunan/{year}', [VendorAssessmentController::class, 'downloadYearlyCertificates'])
+    ->whereNumber('year')
+    ->name('vendor-assessments.download-yearly-certificates');
+
 // The assessor has no account: the token in the address is the whole of the
 // authorisation, so the route is throttled against guessing and exposes nothing
 // beyond the single sheet that token names.

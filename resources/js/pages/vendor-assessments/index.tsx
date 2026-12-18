@@ -16,6 +16,8 @@ import { PageHeader } from '@/components/page-header';
 import { PeriodFilter } from '@/components/period-filter';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { YearlyCertificateShare } from '@/components/yearly-certificate-share';
+import type { CertificateYear } from '@/components/yearly-certificate-share';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
 import vendorAssessments from '@/routes/vendor-assessments';
@@ -35,6 +37,7 @@ export default function VendorAssessmentIndex({
     requestFormUrl,
     filters,
     years,
+    certificateYears,
 }: {
     vendors: Paginated<VendorFolder>;
     requests: AssessmentRequestRow[];
@@ -46,6 +49,8 @@ export default function VendorAssessmentIndex({
     };
     /** The years assessments were opened in. */
     years: number[];
+    /** The years with certificates, each with its shareable PDF link. */
+    certificateYears: CertificateYear[];
 }) {
     const [search, setSearch] = useState(filters.search ?? '');
     const first = useRef(true);
@@ -101,6 +106,11 @@ export default function VendorAssessmentIndex({
                 <AssessmentRequestsPanel
                     requests={requests}
                     formUrl={requestFormUrl}
+                />
+
+                <YearlyCertificateShare
+                    years={certificateYears}
+                    defaultYear={filters.year}
                 />
 
                 <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">

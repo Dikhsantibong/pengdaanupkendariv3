@@ -90,6 +90,40 @@ class VendorAssessmentController extends Controller
                 ...FilterPeriod::current($request),
             ],
             'years' => FilterPeriod::years('vendor_assessments'),
+            'certificateYears' => $this->certificateYears(),
+        ]);
+    }
+
+    /**
+     * Every certificate (akumulasi) of a year in one PDF, through a signed
+     * link shared over WhatsApp, so it opens without logging in. With
+     * `?lengkap=1` only the fully scored assessments are included.
+     */
+    public function downloadYearlyCertificates(Request $request, int $year): HttpResponse
+    {
+        abort_unless($year >= 2000 && $year <= 2100, 404);
+
+        $completeOnly = $request->boolean('lengkap');
+
+        $assessments = VendorAssessment::query()
+            ->whereYear('created_at', $year)
+            ->when($completeOnly, fn ($query) => $query->complete())
+            ->with(['scores.form', 'scores.aspect'])
+            ->orderBy('vendor_name')
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
+
+        abort_if($assessments->isEmpty(), 404);
+
+        // One page a certificate; a busy year takes a while to draw.
+        set_time_limit(300);
+
+        return response($this->renderer->certificatesPdf($assessments), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="sertifikat-penilaian-kinerja-'.$year
+                .($completeOnly ? '-lengkap' : '').'.pdf"',
+            'Cache-Control' => 'no-store, max-age=0',
         ]);
     }
 
@@ -541,6 +575,38 @@ class VendorAssessmentController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Formulir penilaian diarsipkan.']);
 
         return to_route('vendor-assessments.index');
+    }
+
+    /**
+     * The years that have certificates, newest first, each with how many (all
+     * and fully scored) and the signed links to them in one PDF.
+     *
+     * @return list<array{year: int, count: int, complete_count: int, url: string, complete_url: string}>
+     */
+    protected function certificateYears(): array
+    {
+        $years = [];
+
+        foreach (FilterPeriod::years('vendor_assessments') as $year) {
+            $count = VendorAssessment::query()->whereYear('created_at', $year)->count();
+
+            if ($count === 0) {
+                continue;
+            }
+
+            $years[] = [
+                'year' => $year,
+                'count' => $count,
+                'complete_count' => VendorAssessment::query()->whereYear('created_at', $year)->complete()->count(),
+                'url' => URL::signedRoute('vendor-assessments.download-yearly-certificates', ['year' => $year]),
+                'complete_url' => URL::signedRoute('vendor-assessments.download-yearly-certificates', [
+                    'year' => $year,
+                    'lengkap' => 1,
+                ]),
+            ];
+        }
+
+        return $years;
     }
 
     /**

@@ -11,6 +11,7 @@ use App\Services\VendorAssessmentRenderer;
 use App\Services\VendorAssessmentService;
 use Database\Seeders\VendorAssessmentSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 /**
@@ -475,6 +476,129 @@ class VendorAssessmentTest extends TestCase
 
         // Still a valid PDF.
         $this->assertStringStartsWith('%PDF-', $renderer->pdf($assessment->refresh()));
+    }
+
+    public function test_every_certificate_of_a_year_is_shared_as_one_signed_pdf(): void
+    {
+        [$first, $administrator] = $this->openAssessment();
+
+        $second = app(VendorAssessmentService::class)->create([
+            'project' => 'Pengadaan Pompa',
+            'vendor_name' => 'CV. Abadi',
+            'form_number' => 'SMT-FM-DAN-02.02',
+            'revision_number' => '03',
+            'form_date' => '2026-06-10',
+            'place' => 'Kendari',
+        ], $administrator);
+
+        $first->forceFill(['created_at' => '2026-03-01 08:00:00'])->save();
+        $second->forceFill(['created_at' => '2026-11-01 08:00:00'])->save();
+
+        // Another year is kept apart.
+        $older = app(VendorAssessmentService::class)->create([
+            'project' => 'Pengadaan Lama',
+            'vendor_name' => 'PT. Lama',
+            'form_number' => 'SMT-FM-DAN-02.02',
+            'revision_number' => '03',
+            'form_date' => '2025-06-10',
+            'place' => 'Kendari',
+        ], $administrator);
+        $older->forceFill(['created_at' => '2025-05-01 08:00:00'])->save();
+
+        $this->actingAs($administrator)
+            ->get(route('vendor-assessments.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('certificateYears', 2)
+            );
+
+        $years = collect($this->actingAs($administrator)
+            ->get(route('vendor-assessments.index'))
+            ->viewData('page')['props']['certificateYears'])->keyBy('year');
+
+        $this->assertSame(2, $years[2026]['count']);
+        $this->assertSame(1, $years[2025]['count']);
+
+        // The signed link opens without logging in, every certificate of the
+        // year in one PDF.
+        auth()->logout();
+
+        $this->get($years[2026]['url'])
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('Content-Disposition', 'inline; filename="sertifikat-penilaian-kinerja-2026.pdf"');
+
+        $html = (new class extends VendorAssessmentRenderer
+        {
+            public function contentFor(VendorAssessment $assessment): string
+            {
+                return $this->certificateContent($assessment);
+            }
+        })->contentFor($second);
+        $this->assertStringContainsString('CV. Abadi', $html);
+
+        // Tampered or unsigned links are refused, as is a year with none.
+        $this->get(route('vendor-assessments.download-yearly-certificates', ['year' => 2026]))
+            ->assertForbidden();
+        $this->get(URL::signedRoute('vendor-assessments.download-yearly-certificates', ['year' => 2019]))
+            ->assertNotFound();
+    }
+
+    public function test_the_yearly_certificates_render_one_page_each(): void
+    {
+        [$assessment] = $this->openAssessment();
+
+        $pdf = app(VendorAssessmentRenderer::class)->certificatesPdf([$assessment, $assessment->replicate()->setRelations([])]);
+
+        $this->assertStringStartsWith('%PDF-', $pdf);
+        $this->assertSame(2, preg_match_all('/\/Type\s*\/Page[^s]/', $pdf));
+    }
+
+    public function test_the_yearly_certificates_can_be_limited_to_the_complete_ones(): void
+    {
+        [$complete, $administrator] = $this->openAssessment();
+
+        $pending = app(VendorAssessmentService::class)->create([
+            'project' => 'Pengadaan Pompa',
+            'vendor_name' => 'CV. Abadi',
+            'form_number' => 'SMT-FM-DAN-02.02',
+            'revision_number' => '03',
+            'form_date' => '2026-06-10',
+            'place' => 'Kendari',
+        ], $administrator);
+
+        // Every aspect of every sheet scored on the first one only.
+        $complete->scores()->update(['level' => 4]);
+        $pending->scores()->limit(1)->update(['level' => 3]);
+
+        foreach ([$complete, $pending] as $assessment) {
+            $assessment->forceFill(['created_at' => '2026-03-01 08:00:00'])->save();
+        }
+
+        $this->assertSame([$complete->id], VendorAssessment::query()->complete()->pluck('id')->all());
+
+        $years = collect($this->actingAs($administrator)
+            ->get(route('vendor-assessments.index'))
+            ->viewData('page')['props']['certificateYears'])->keyBy('year');
+
+        $this->assertSame(2, $years[2026]['count']);
+        $this->assertSame(1, $years[2026]['complete_count']);
+        $this->assertStringContainsString('lengkap=1', $years[2026]['complete_url']);
+
+        auth()->logout();
+
+        $this->get($years[2026]['complete_url'])
+            ->assertOk()
+            ->assertHeader('Content-Disposition', 'inline; filename="sertifikat-penilaian-kinerja-2026-lengkap.pdf"');
+
+        $this->get($years[2026]['url'])
+            ->assertOk()
+            ->assertHeader('Content-Disposition', 'inline; filename="sertifikat-penilaian-kinerja-2026.pdf"');
+
+        // A year with nothing complete yet has nothing to download.
+        $complete->scores()->limit(1)->update(['level' => null]);
+
+        $this->get($years[2026]['complete_url'])->assertNotFound();
     }
 
     public function test_the_printable_sheet_shows_the_official_heading_and_levels(): void

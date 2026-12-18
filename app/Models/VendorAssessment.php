@@ -5,6 +5,7 @@ namespace App\Models;
 use Carbon\CarbonImmutable;
 use Database\Factories\VendorAssessmentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -64,6 +65,20 @@ class VendorAssessment extends Model
                 Partner::remember($assessment->vendor_name);
             }
         });
+    }
+
+    /**
+     * Limit the query to assessments with every aspect of every sheet scored,
+     * the same rule as the "lengkap" mark on the vendor folders.
+     *
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeComplete(Builder $query): Builder
+    {
+        return $query
+            ->whereHas('scores')
+            ->whereDoesntHave('scores', fn (Builder $scores) => $scores->whereNull('level'));
     }
 
     /**
