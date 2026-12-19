@@ -1,5 +1,6 @@
 import { Head, router } from '@inertiajs/react';
 import {
+    AlertTriangle,
     ChevronDown,
     ClipboardList,
     Download,
@@ -36,6 +37,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import ulMonitoring from '@/routes/ul-monitoring';
 import type { Paginated } from '@/types';
@@ -67,12 +69,19 @@ type ProcurementMonitorRow = {
     contract_format: string | null;
     target_units: string;
     is_contracted: boolean;
+    is_completed: boolean;
+    contract_start_date: string | null;
+    contract_end_date: string | null;
+    days_remaining: number | null;
+    is_expiring_soon: boolean;
     contract_files: ContractFile[];
 };
 
 type SummaryCounts = {
     total: number;
     contracted: number;
+    expiring_soon: number;
+    expired: number;
 };
 
 type Filters = {
@@ -80,12 +89,14 @@ type Filters = {
     target_unit_id: number | null;
     contract_number_format_id: number | null;
     contracted: string | null;
+    expiring: string | null;
     ul_group: string | null;
 };
 
 export default function UlMonitoringIndex({
     ulGroup,
     scopeLabel,
+    warningDays,
     summary,
     procurements,
     filters,
@@ -95,6 +106,7 @@ export default function UlMonitoringIndex({
 }: {
     ulGroup: UlGroupInfo | null;
     scopeLabel: string;
+    warningDays: number;
     summary: SummaryCounts;
     procurements: Paginated<ProcurementMonitorRow>;
     filters: Filters;
@@ -114,6 +126,7 @@ export default function UlMonitoringIndex({
             target_unit_id: filters.target_unit_id,
             contract_number_format_id: filters.contract_number_format_id,
             contracted: filters.contracted,
+            expiring: filters.expiring,
             ul_group: filters.ul_group,
             ...overrides,
         };
@@ -134,18 +147,45 @@ export default function UlMonitoringIndex({
         });
     };
 
+    const statusFilterValue =
+        filters.expiring === '1'
+            ? 'expiring'
+            : filters.contracted === '1'
+              ? 'contracted'
+              : ALL;
+
     const cards = [
         {
-            key: null as string | null,
+            key: 'all' as const,
             label: 'Total Pengadaan',
             value: summary.total,
             color: VIZ.blue,
+            active: filters.contracted === null && filters.expiring === null,
+            onClick: () => visit({ contracted: null, expiring: null }),
         },
         {
-            key: '1',
+            key: 'contracted' as const,
             label: 'Sudah Terkontrak',
             value: summary.contracted,
             color: VIZ.green,
+            active: filters.contracted === '1',
+            onClick: () =>
+                visit({
+                    contracted: filters.contracted === '1' ? null : '1',
+                    expiring: null,
+                }),
+        },
+        {
+            key: 'expiring' as const,
+            label: 'Kontrak Akan Berakhir',
+            value: summary.expiring_soon,
+            color: VIZ.yellow,
+            active: filters.expiring === '1',
+            onClick: () =>
+                visit({
+                    expiring: filters.expiring === '1' ? null : '1',
+                    contracted: null,
+                }),
         },
     ];
 
@@ -153,7 +193,8 @@ export default function UlMonitoringIndex({
         filters.search !== null ||
         filters.target_unit_id !== null ||
         filters.contract_number_format_id !== null ||
-        filters.contracted !== null;
+        filters.contracted !== null ||
+        filters.expiring !== null;
 
     const pageTitle = ulGroup
         ? `Daftar Pengadaan ${scopeLabel}`
@@ -176,10 +217,10 @@ export default function UlMonitoringIndex({
                     title={pageTitle}
                     description={
                         unitOptions.length > 0
-                            ? `Unit cakupan: ${unitListText}. Menampilkan status terkontrak dan unduhan dokumen kontrak bertanda tangan.`
+                            ? `Unit cakupan: ${unitListText}. Menampilkan status terkontrak, masa kontrak, sisa hari, dan unduhan dokumen kontrak bertanda tangan.`
                             : scopeLabel === 'Belum ada unit ditandai'
                               ? 'Akun ini belum memiliki unit pembangkit yang ditandai. Hubungi Administrator.'
-                              : 'Menampilkan status terkontrak dan unduhan dokumen kontrak bertanda tangan.'
+                              : 'Menampilkan status terkontrak, masa kontrak, sisa hari, dan unduhan dokumen kontrak bertanda tangan.'
                     }
                     actions={
                         <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary/70 px-3 py-1.5 text-xs font-medium text-secondary-foreground">
@@ -189,45 +230,69 @@ export default function UlMonitoringIndex({
                     }
                 />
 
-                <div className="grid max-w-xl gap-3 sm:grid-cols-2">
-                    {cards.map((card) => {
-                        const active =
-                            card.key === null
-                                ? filters.contracted === null
-                                : filters.contracted === card.key;
+                {summary.expiring_soon > 0 && (
+                    <div
+                        role="alert"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-l-2 border-border border-l-status-pending bg-card px-4 py-3"
+                    >
+                        <div className="flex items-start gap-2.5 text-sm">
+                            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-pending" />
+                            <div>
+                                <p className="font-medium text-foreground">
+                                    {summary.expiring_soon} kontrak akan segera
+                                    berakhir dalam {warningDays} hari ke depan
+                                    {summary.expired > 0
+                                        ? ` (${summary.expired} telah melewati tanggal berakhir)`
+                                        : ''}
+                                    .
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                    Notifikasi pengingat juga dikirim ke ikon
+                                    lonceng akun Anda.
+                                </p>
+                            </div>
+                        </div>
 
-                        return (
-                            <button
-                                key={card.label}
+                        {filters.expiring !== '1' && (
+                            <Button
                                 type="button"
+                                size="sm"
+                                variant="outline"
                                 onClick={() =>
-                                    visit({
-                                        contracted:
-                                            card.key === null || active
-                                                ? null
-                                                : card.key,
-                                    })
+                                    visit({ expiring: '1', contracted: null })
                                 }
-                                className={cn(
-                                    'relative flex min-w-0 flex-col overflow-hidden rounded-md border bg-card p-4 pt-[1.1rem] text-left transition-colors hover:border-primary/50',
-                                    active
-                                        ? 'border-primary ring-1 ring-primary'
-                                        : 'border-border',
-                                )}
                             >
-                                <span
-                                    className="absolute inset-x-0 top-0 h-0.5"
-                                    style={{ backgroundColor: card.color }}
-                                />
-                                <span className="section-label truncate">
-                                    {card.label}
-                                </span>
-                                <span className="tabular mt-1 text-2xl leading-tight font-semibold text-foreground">
-                                    {card.value}
-                                </span>
-                            </button>
-                        );
-                    })}
+                                Lihat kontrak akan berakhir
+                            </Button>
+                        )}
+                    </div>
+                )}
+
+                <div className="grid max-w-3xl gap-3 sm:grid-cols-3">
+                    {cards.map((card) => (
+                        <button
+                            key={card.key}
+                            type="button"
+                            onClick={card.onClick}
+                            className={cn(
+                                'relative flex min-w-0 flex-col overflow-hidden rounded-md border bg-card p-4 pt-[1.1rem] text-left transition-colors hover:border-primary/50',
+                                card.active
+                                    ? 'border-primary ring-1 ring-primary'
+                                    : 'border-border',
+                            )}
+                        >
+                            <span
+                                className="absolute inset-x-0 top-0 h-0.5"
+                                style={{ backgroundColor: card.color }}
+                            />
+                            <span className="section-label truncate">
+                                {card.label}
+                            </span>
+                            <span className="tabular mt-1 text-2xl leading-tight font-semibold text-foreground">
+                                {card.value}
+                            </span>
+                        </button>
+                    ))}
                 </div>
 
                 <section className="rounded-md border border-border bg-card px-4 py-3">
@@ -373,14 +438,16 @@ export default function UlMonitoringIndex({
                             </div>
                         )}
 
-                        <div className="w-full space-y-1.5 sm:w-44">
+                        <div className="w-full space-y-1.5 sm:w-52">
                             <Label className="section-label">Status</Label>
                             <Select
-                                value={filters.contracted ?? ALL}
+                                value={statusFilterValue}
                                 onValueChange={(value) =>
                                     visit({
                                         contracted:
-                                            value === ALL ? null : value,
+                                            value === 'contracted' ? '1' : null,
+                                        expiring:
+                                            value === 'expiring' ? '1' : null,
                                     })
                                 }
                             >
@@ -389,8 +456,11 @@ export default function UlMonitoringIndex({
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value={ALL}>Semua</SelectItem>
-                                    <SelectItem value="1">
+                                    <SelectItem value="contracted">
                                         Sudah Terkontrak
+                                    </SelectItem>
+                                    <SelectItem value="expiring">
+                                        Akan Berakhir (≤ {warningDays} Hari)
                                     </SelectItem>
                                 </SelectContent>
                             </Select>
@@ -412,6 +482,7 @@ export default function UlMonitoringIndex({
                                             target_unit_id: null,
                                             contract_number_format_id: null,
                                             contracted: null,
+                                            expiring: null,
                                         });
                                     }}
                                 >
@@ -438,6 +509,11 @@ export default function UlMonitoringIndex({
                                         <TableRow className="hover:bg-transparent">
                                             <TableHead>Pengadaan</TableHead>
                                             <TableHead>Unit Tujuan</TableHead>
+                                            <TableHead>Mulai Kontrak</TableHead>
+                                            <TableHead>
+                                                Berakhir Kontrak
+                                            </TableHead>
+                                            <TableHead>Sisa Hari</TableHead>
                                             <TableHead>Status</TableHead>
                                             <TableHead className="text-right">
                                                 Dokumen Kontrak
@@ -466,6 +542,28 @@ export default function UlMonitoringIndex({
                                                 </TableCell>
                                                 <TableCell className="text-sm text-muted-foreground">
                                                     {row.target_units}
+                                                </TableCell>
+                                                <TableCell className="tabular text-xs whitespace-nowrap text-muted-foreground">
+                                                    {row.contract_start_date
+                                                        ? formatDate(
+                                                              row.contract_start_date,
+                                                          )
+                                                        : '—'}
+                                                </TableCell>
+                                                <TableCell className="tabular text-xs whitespace-nowrap text-muted-foreground">
+                                                    {row.contract_end_date
+                                                        ? formatDate(
+                                                              row.contract_end_date,
+                                                          )
+                                                        : '—'}
+                                                </TableCell>
+                                                <TableCell className="tabular whitespace-nowrap">
+                                                    <RemainingDaysBadge
+                                                        row={row}
+                                                        warningDays={
+                                                            warningDays
+                                                        }
+                                                    />
                                                 </TableCell>
                                                 <TableCell>
                                                     {row.is_contracted ? (
@@ -565,6 +663,56 @@ export default function UlMonitoringIndex({
                 </div>
             </div>
         </>
+    );
+}
+
+function RemainingDaysBadge({
+    row,
+    warningDays,
+}: {
+    row: ProcurementMonitorRow;
+    warningDays: number;
+}) {
+    if (!row.is_contracted) {
+        return <span className="text-xs text-muted-foreground">—</span>;
+    }
+
+    if (row.is_completed) {
+        return <span className="text-xs text-muted-foreground">Selesai</span>;
+    }
+
+    if (row.days_remaining === null) {
+        return <span className="text-xs text-muted-foreground">—</span>;
+    }
+
+    if (row.days_remaining < 0) {
+        return (
+            <span className="inline-flex items-center rounded-sm bg-status-batal-surface px-2 py-0.5 text-xs font-medium text-status-batal">
+                Lewat {Math.abs(row.days_remaining)} hari
+            </span>
+        );
+    }
+
+    if (row.days_remaining === 0) {
+        return (
+            <span className="inline-flex items-center rounded-sm bg-status-batal-surface px-2 py-0.5 text-xs font-medium text-status-batal">
+                Berakhir hari ini
+            </span>
+        );
+    }
+
+    if (row.days_remaining <= warningDays) {
+        return (
+            <span className="inline-flex items-center rounded-sm bg-status-pending-surface px-2 py-0.5 text-xs font-medium text-status-pending">
+                Sisa {row.days_remaining} hari
+            </span>
+        );
+    }
+
+    return (
+        <span className="text-xs text-foreground">
+            Sisa {row.days_remaining} hari
+        </span>
     );
 }
 

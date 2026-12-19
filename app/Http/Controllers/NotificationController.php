@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\UlContractExpiryNotifier;
 use App\Support\NotificationFeed;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -34,6 +35,8 @@ class NotificationController extends Controller
      */
     public function feed(Request $request): JsonResponse
     {
+        app(UlContractExpiryNotifier::class)->notifyForUser($request->user());
+
         return response()->json(NotificationFeed::unread($request->user(), 10));
     }
 

@@ -3696,3 +3696,11 @@ DO dan amandemen kini berjalan dengan alur yang **sama**:
 - Daftar hanya menampilkan **Pengadaan** (nama, nomor, lencana format kontrak SPK/SPPL/PJ), **Unit Tujuan**, **Status** (lencana *Terkontrak* hanya bila sudah terkontrak dan tidak batal), serta tombol **Unduh Kontrak** untuk berkas kontrak bertanda tangan (`spk`, `spk-pasal`, `purchase-order`, `lampiran-sp`).
 - Rute baru `GET /pantau-ul/{procurement}/kontrak/{upload}` (`ul-monitoring.contract`) memvalidasi cakupan unit, status terkontrak, kepemilikan pengadaan, dan jenis dokumen kontrak; dokumen non-kontrak (mis. RKS/TOR/HPE) ditolak (`404`). Role lain tidak terpengaruh.
 - **Test:** `UlMonitoringTest` diperbarui (menghapus asersi halaman detail dan menambah pengujian keamanan status terkontrak serta unduhan kontrak).
+
+### Tanggal Mulai/Berakhir, Sisa Hari, & Notifikasi Kontrak Akan Berakhir untuk Manager UL & TL UL (19 Desember 2026)
+
+- Halaman `/pantau-ul` kini menampilkan kolom **Mulai Kontrak**, **Berakhir Kontrak**, dan **Sisa Hari** untuk pengadaan yang sudah terkontrak (lencana merah bila lewat/hari ini, kuning bila ≤ 14 hari, netral bila > 14 hari, atau `Selesai` bila sudah tuntas).
+- Menambahkan kartu ringkasan klik-filter **Kontrak Akan Berakhir**, filter status `Akan Berakhir (≤ 14 Hari)` (`?expiring=1`), dan banner peringatan di bagian atas halaman bila terdapat kontrak aktif yang mendekati atau melewati tanggal berakhir.
+- Menambahkan notifikasi database `ContractExpiringNotification` (tautan diarahkan ke `/pantau-ul?search=...`) yang dikelola oleh `UlContractExpiryNotifier` dengan deduplikasi per `(procurement_id, end_date, milestone: h_14/h_7/h_3/h_1/h_0/expired)`.
+- Notifikasi dikirim saat Manager UL / TL UL membuka `/pantau-ul` atau `/notifications/feed`, serta melalui perintah terjadwal harian `contracts:notify-ul-expiring` (pukul 08:00). Akun nonaktif dan role lain tidak menerima notifikasi ini.
+- **Test:** `UlMonitoringTest::test_contract_dates_remaining_days_and_expiring_filter_work_for_ul_users`, `UlMonitoringTest::test_expiring_contract_notifications_are_scoped_deduplicated_and_point_to_ul_monitoring`.

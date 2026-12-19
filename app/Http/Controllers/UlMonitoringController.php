@@ -2,9 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\PlanningApprovalState;
-use App\Enums\StatusCategory;
-use App\Enums\SystemStatus;
 use App\Enums\UlGroup;
 use App\Enums\UserRole;
 use App\Models\Procurement;
@@ -13,8 +10,10 @@ use App\Models\ProcurementDocumentUpload;
 use App\Models\TargetUnit;
 use App\Models\User;
 use App\Services\SignedDocumentStore;
+use App\Services\UlContractExpiryNotifier;
 use App\Support\MasterDataOptions;
 use App\Support\UploadedFileType;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -23,8 +22,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Minimal UL procurement list for Manager UL and Pemantau UL (TL/Admin UL):
- * exposes only basic identity, whether the procurement is contracted, and
- * secure download links for signed contract documents.
+ * exposes only basic identity, whether the procurement is contracted, contract
+ * dates/remaining days, and secure download links for signed contract documents.
  *
  * Granular progress statuses, stage pipelines, checklist progress, PICs,
  * financial values, and non-contract documents are strictly hidden.
@@ -45,6 +44,7 @@ class UlMonitoringController extends Controller
 
     public function __construct(
         protected SignedDocumentStore $signed,
+        protected UlContractExpiryNotifier $expiryNotifier,
     ) {}
 
     /**
@@ -57,16 +57,52 @@ class UlMonitoringController extends Controller
         $unitIds = $access['unitIds'];
         $scopeLabel = $access['scopeLabel'];
 
+        $today = CarbonImmutable::today()->startOfDay();
+        $this->expiryNotifier->notifyForUser($request->user(), $today);
+
         $base = fn (): Builder => Procurement::query()
             ->when($unitIds !== null, fn (Builder $query) => $query->forTargetUnitIds($unitIds));
 
+        $expiringCandidates = UlContractExpiryNotifier::applyContractedScope($base())
+            ->whereNull('completed_at')
+            ->whereNotNull('execution_start_date')
+            ->whereNotNull('execution_duration_days')
+            ->with('progressStatus')
+            ->get([
+                'id',
+                'execution_start_date',
+                'execution_duration_days',
+                'progress_status_id',
+                'completed_at',
+                'finance_submitted_at',
+                'execution_approval_state',
+            ]);
+
+        $expiringIds = [];
+        $expiredCount = 0;
+
+        foreach ($expiringCandidates as $candidate) {
+            $remaining = UlContractExpiryNotifier::daysRemaining($candidate, $today);
+
+            if ($remaining !== null && $remaining <= UlContractExpiryNotifier::WARNING_DAYS) {
+                $expiringIds[] = (int) $candidate->id;
+
+                if ($remaining < 0) {
+                    $expiredCount++;
+                }
+            }
+        }
+
         $summary = [
             'total' => $base()->count(),
-            'contracted' => $this->applyContractedScope($base())->count(),
+            'contracted' => UlContractExpiryNotifier::applyContractedScope($base())->count(),
+            'expiring_soon' => count($expiringIds),
+            'expired' => $expiredCount,
         ];
 
         $search = $request->string('search')->trim()->value() ?: null;
         $contractedOnly = $request->string('contracted')->value() === '1';
+        $expiringOnly = $request->string('expiring')->value() === '1';
 
         $unitOptions = $this->unitOptionsForIds($unitIds);
         $allowedUnitIds = array_column($unitOptions, 'value');
@@ -96,12 +132,16 @@ class UlMonitoringController extends Controller
                     ->orWhereHas('targetUnits', fn (Builder $units) => $units->where('target_units.id', $targetUnitId));
             }))
             ->when($contractNumberFormatId !== null, fn (Builder $query) => $query->where('contract_number_format_id', $contractNumberFormatId))
-            ->when($contractedOnly, fn (Builder $query) => $this->applyContractedScope($query))
+            ->when($contractedOnly, fn (Builder $query) => UlContractExpiryNotifier::applyContractedScope($query))
+            ->when($expiringOnly, fn (Builder $query) => $expiringIds === []
+                ? $query->whereRaw('1 = 0')
+                : $query->whereIn('procurements.id', $expiringIds))
             ->latest('procurements.id')
             ->paginate(15)
             ->withQueryString()
-            ->through(function (Procurement $procurement): array {
-                $isContracted = $this->isContracted($procurement);
+            ->through(function (Procurement $procurement) use ($today): array {
+                $isContracted = UlContractExpiryNotifier::isContracted($procurement);
+                $daysRemaining = UlContractExpiryNotifier::daysRemaining($procurement, $today);
 
                 return [
                     'id' => $procurement->id,
@@ -110,6 +150,11 @@ class UlMonitoringController extends Controller
                     'contract_format' => $procurement->contractNumberFormat?->code,
                     'target_units' => $procurement->targetUnitNames() ?: '—',
                     'is_contracted' => $isContracted,
+                    'is_completed' => $procurement->completed_at !== null,
+                    'contract_start_date' => $isContracted ? $procurement->execution_start_date?->toDateString() : null,
+                    'contract_end_date' => $isContracted ? $procurement->executionEndDate()?->toDateString() : null,
+                    'days_remaining' => $daysRemaining,
+                    'is_expiring_soon' => $daysRemaining !== null && $daysRemaining <= UlContractExpiryNotifier::WARNING_DAYS,
                     'contract_files' => $isContracted ? $this->contractDocumentsFor($procurement) : [],
                 ];
             });
@@ -121,6 +166,7 @@ class UlMonitoringController extends Controller
                 'units' => array_column($unitOptions, 'label'),
             ],
             'scopeLabel' => $scopeLabel,
+            'warningDays' => UlContractExpiryNotifier::WARNING_DAYS,
             'summary' => $summary,
             'procurements' => $procurements,
             'filters' => [
@@ -128,6 +174,7 @@ class UlMonitoringController extends Controller
                 'target_unit_id' => $targetUnitId,
                 'contract_number_format_id' => $contractNumberFormatId,
                 'contracted' => $contractedOnly ? '1' : null,
+                'expiring' => $expiringOnly ? '1' : null,
                 'ul_group' => $group?->value,
             ],
             'unitOptions' => $unitOptions,
@@ -154,7 +201,7 @@ class UlMonitoringController extends Controller
         }
 
         $procurement->loadMissing('progressStatus');
-        abort_unless($this->isContracted($procurement), 403);
+        abort_unless(UlContractExpiryNotifier::isContracted($procurement), 403);
 
         $upload->loadMissing('document.documentType');
         $document = $upload->document;
@@ -262,49 +309,6 @@ class UlMonitoringController extends Controller
             ->map(fn (TargetUnit $unit): array => ['value' => $unit->id, 'label' => $unit->name])
             ->values()
             ->all();
-    }
-
-    /**
-     * Determine whether a procurement has reached contracted status (and is not cancelled).
-     */
-    protected function isContracted(Procurement $procurement): bool
-    {
-        if ($procurement->progressStatus?->category === StatusCategory::Batal) {
-            return false;
-        }
-
-        return $procurement->finance_submitted_at !== null
-            || $procurement->completed_at !== null
-            || $procurement->execution_approval_state === PlanningApprovalState::Disetujui
-            || in_array(
-                $procurement->progressStatus?->system_key,
-                [SystemStatus::Terkontrak->value, SystemStatus::Selesai->value],
-                true,
-            );
-    }
-
-    /**
-     * Narrow a procurement query to contracted (non-cancelled) records.
-     *
-     * @param  Builder<Procurement>  $query
-     * @return Builder<Procurement>
-     */
-    protected function applyContractedScope(Builder $query): Builder
-    {
-        return $query
-            ->where(function (Builder $notCancelled): void {
-                $notCancelled->whereNull('progress_status_id')
-                    ->orWhereHas('progressStatus', fn (Builder $status) => $status->where('category', '!=', StatusCategory::Batal->value));
-            })
-            ->where(function (Builder $contracted): void {
-                $contracted->whereNotNull('finance_submitted_at')
-                    ->orWhereNotNull('completed_at')
-                    ->orWhere('execution_approval_state', PlanningApprovalState::Disetujui->value)
-                    ->orWhereHas('progressStatus', fn (Builder $status) => $status->whereIn('system_key', [
-                        SystemStatus::Terkontrak->value,
-                        SystemStatus::Selesai->value,
-                    ]));
-            });
     }
 
     /**

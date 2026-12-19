@@ -13,6 +13,8 @@ use App\Models\Procurement;
 use App\Models\ProgressStatus;
 use App\Models\TargetUnit;
 use App\Models\User;
+use App\Notifications\ContractExpiringNotification;
+use Carbon\CarbonImmutable;
 use Database\Seeders\UlMonitorUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -73,7 +75,20 @@ class UlMonitoringTest extends TestCase
 
         $row = $response->viewData('page')['props']['procurements']['data'][0];
         $this->assertEqualsCanonicalizing(
-            ['id', 'number', 'name', 'contract_format', 'target_units', 'is_contracted', 'contract_files'],
+            [
+                'id',
+                'number',
+                'name',
+                'contract_format',
+                'target_units',
+                'is_contracted',
+                'is_completed',
+                'contract_start_date',
+                'contract_end_date',
+                'days_remaining',
+                'is_expiring_soon',
+                'contract_files',
+            ],
             array_keys($row),
         );
 
@@ -527,5 +542,162 @@ class UlMonitoringTest extends TestCase
                 ->where('filters.contract_number_format_id', $spk->id)
                 ->has('procurements.data', 1)
                 ->where('procurements.data.0.id', $spkJob->id));
+    }
+
+    public function test_contract_dates_remaining_days_and_expiring_filter_work_for_ul_users(): void
+    {
+        $bauBauUnit = TargetUnit::factory()->create(['name' => 'PLTD Bau Bau']);
+        $today = CarbonImmutable::today();
+
+        // Ends in 5 days (day 1 inclusive => duration 6 starting today).
+        $expiringJob = Procurement::factory()->create([
+            'target_unit_id' => $bauBauUnit->id,
+            'name' => 'Kontrak Hampir Habis',
+            'execution_approval_state' => PlanningApprovalState::Disetujui,
+            'finance_submitted_at' => now(),
+            'execution_start_date' => $today,
+            'execution_duration_days' => 6,
+        ]);
+
+        // Ended 2 days ago.
+        $overdueJob = Procurement::factory()->create([
+            'target_unit_id' => $bauBauUnit->id,
+            'name' => 'Kontrak Lewat Tempo',
+            'execution_approval_state' => PlanningApprovalState::Disetujui,
+            'finance_submitted_at' => now(),
+            'execution_start_date' => $today->subDays(10),
+            'execution_duration_days' => 9,
+        ]);
+
+        // Ends in 30 days (outside 14-day warning window).
+        $healthyJob = Procurement::factory()->create([
+            'target_unit_id' => $bauBauUnit->id,
+            'name' => 'Kontrak Masih Lama',
+            'execution_approval_state' => PlanningApprovalState::Disetujui,
+            'finance_submitted_at' => now(),
+            'execution_start_date' => $today,
+            'execution_duration_days' => 31,
+        ]);
+
+        // Completed contract must NOT be counted as expiring.
+        Procurement::factory()->create([
+            'target_unit_id' => $bauBauUnit->id,
+            'name' => 'Kontrak Sudah Selesai',
+            'execution_approval_state' => PlanningApprovalState::Disetujui,
+            'finance_submitted_at' => now(),
+            'completed_at' => now(),
+            'execution_start_date' => $today->subDays(10),
+            'execution_duration_days' => 11,
+        ]);
+
+        // Uncontracted job must NOT expose contract dates or remaining days.
+        $uncontractedJob = Procurement::factory()->create([
+            'target_unit_id' => $bauBauUnit->id,
+            'name' => 'Belum Kontrak',
+            'execution_start_date' => $today,
+            'execution_duration_days' => 5,
+        ]);
+
+        $tlBauBau = User::factory()->pemantauUl(UlGroup::BauBau, [$bauBauUnit->id])->create();
+
+        $allResponse = $this->actingAs($tlBauBau)
+            ->get(route('ul-monitoring.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('warningDays', 14)
+                ->where('summary.total', 5)
+                ->where('summary.contracted', 4)
+                ->where('summary.expiring_soon', 2)
+                ->where('summary.expired', 1));
+
+        $rows = collect($allResponse->viewData('page')['props']['procurements']['data'])->keyBy('id');
+
+        $this->assertSame($today->toDateString(), $rows[$expiringJob->id]['contract_start_date']);
+        $this->assertSame($today->addDays(5)->toDateString(), $rows[$expiringJob->id]['contract_end_date']);
+        $this->assertSame(5, $rows[$expiringJob->id]['days_remaining']);
+        $this->assertTrue($rows[$expiringJob->id]['is_expiring_soon']);
+
+        $this->assertSame(-2, $rows[$overdueJob->id]['days_remaining']);
+        $this->assertTrue($rows[$overdueJob->id]['is_expiring_soon']);
+
+        $this->assertSame(30, $rows[$healthyJob->id]['days_remaining']);
+        $this->assertFalse($rows[$healthyJob->id]['is_expiring_soon']);
+
+        $this->assertNull($rows[$uncontractedJob->id]['contract_start_date']);
+        $this->assertNull($rows[$uncontractedJob->id]['contract_end_date']);
+        $this->assertNull($rows[$uncontractedJob->id]['days_remaining']);
+        $this->assertFalse($rows[$uncontractedJob->id]['is_expiring_soon']);
+
+        // Expiring filter returns only the 2 active expiring/overdue contracts.
+        $this->actingAs($tlBauBau)
+            ->get(route('ul-monitoring.index', ['expiring' => '1']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.expiring', '1')
+                ->has('procurements.data', 2));
+    }
+
+    public function test_expiring_contract_notifications_are_scoped_deduplicated_and_point_to_ul_monitoring(): void
+    {
+        $bauBauUnit = TargetUnit::factory()->create(['name' => 'PLTD Bau Bau']);
+        $erekeUnit = TargetUnit::factory()->create(['name' => 'PLTD Ereke']);
+        $today = CarbonImmutable::today();
+
+        $bauBauContract = Procurement::factory()->create([
+            'target_unit_id' => $bauBauUnit->id,
+            'number' => 'KDD100.SPK/612/UPKD/2026',
+            'name' => 'Pemeliharaan PLTD Bau Bau',
+            'execution_approval_state' => PlanningApprovalState::Disetujui,
+            'finance_submitted_at' => now(),
+            'execution_start_date' => $today,
+            'execution_duration_days' => 6,
+        ]);
+
+        Procurement::factory()->create([
+            'target_unit_id' => $erekeUnit->id,
+            'number' => 'KDD101.SPK/612/UPKD/2026',
+            'name' => 'Pemeliharaan PLTD Ereke',
+            'execution_approval_state' => PlanningApprovalState::Disetujui,
+            'finance_submitted_at' => now(),
+            'execution_start_date' => $today,
+            'execution_duration_days' => 4,
+        ]);
+
+        $managerUl = User::factory()->managerUl(UlGroup::BauBau)->create();
+        $tlBauBau = User::factory()->pemantauUl(UlGroup::BauBau, [$bauBauUnit->id])->create();
+        $inactiveTl = User::factory()->pemantauUl(UlGroup::BauBau, [$bauBauUnit->id])->create(['is_active' => false]);
+        $pengusulUl = User::factory()->pengusulUl($managerUl)->create();
+        $regularUser = User::factory()->role(UserRole::Pengusul)->create();
+
+        // Trigger via notification feed for Manager UL (covers both units).
+        $feed = $this->actingAs($managerUl)
+            ->getJson(route('notifications.feed'))
+            ->assertOk()
+            ->json();
+
+        $this->assertSame(2, $feed['total']);
+        $this->assertStringContainsString('/pantau-ul', $feed['items'][0]['url']);
+        $this->assertStringNotContainsString('/procurements/', $feed['items'][0]['url']);
+
+        // Repeated feed poll does NOT duplicate notifications.
+        $this->actingAs($managerUl)->getJson(route('notifications.feed'))->assertOk();
+        $this->assertSame(2, $managerUl->notifications()->where('type', ContractExpiringNotification::class)->count());
+
+        // Trigger via Artisan command notifies active TL Bau Bau only for PLTD Bau Bau.
+        $this->artisan('contracts:notify-ul-expiring')->assertSuccessful();
+
+        $this->assertSame(1, $tlBauBau->notifications()->where('type', ContractExpiringNotification::class)->count());
+        $this->assertSame(0, $inactiveTl->notifications()->count());
+        $this->assertSame(0, $pengusulUl->notifications()->count());
+        $this->assertSame(0, $regularUser->notifications()->count());
+
+        // Manager UL still has exactly 2 (deduplicated after command ran).
+        $this->assertSame(2, $managerUl->notifications()->where('type', ContractExpiringNotification::class)->count());
+
+        // Extending/changing the end date inside the warning window re-notifies for the new end date.
+        $bauBauContract->forceFill(['execution_duration_days' => 11])->save();
+        $this->artisan('contracts:notify-ul-expiring')->assertSuccessful();
+
+        $this->assertSame(2, $tlBauBau->notifications()->where('type', ContractExpiringNotification::class)->count());
     }
 }
