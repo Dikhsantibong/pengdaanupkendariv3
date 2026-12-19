@@ -1,7 +1,8 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import {
-    ChevronRight,
+    ChevronDown,
     ClipboardList,
+    Download,
     Eye,
     RotateCcw,
     Search,
@@ -11,8 +12,13 @@ import { VIZ } from '@/components/charts/chart-kit';
 import { DataPagination } from '@/components/data-pagination';
 import { EmptyState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
-import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -30,10 +36,9 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import ulMonitoring from '@/routes/ul-monitoring';
-import type { Paginated, StatusCategory } from '@/types';
+import type { Paginated } from '@/types';
 
 const ALL = 'all';
 
@@ -49,78 +54,66 @@ type UlOption = {
     units: string[];
 };
 
+type ContractFile = {
+    id: number;
+    label: string;
+    download_url: string;
+};
+
 type ProcurementMonitorRow = {
     id: number;
     number: string;
     name: string;
+    contract_format: string | null;
     target_units: string;
-    work_director: string | null;
-    stage: string;
-    stage_label: string;
-    progress_status: {
-        name: string;
-        category: StatusCategory;
-    };
-    planner: string | null;
-    executor: string | null;
-    target_completion_date: string | null;
-    checklist_completed: number;
-    checklist_total: number;
-    checklist_percent: number;
+    is_contracted: boolean;
+    contract_files: ContractFile[];
 };
 
-type StageCounts = {
+type SummaryCounts = {
     total: number;
-    usulan: number;
-    perencanaan: number;
-    pelaksanaan: number;
-    keuangan: number;
-    selesai: number;
-    batal: number;
+    contracted: number;
 };
 
 type Filters = {
     search: string | null;
-    stage: string | null;
     target_unit_id: number | null;
+    contract_number_format_id: number | null;
+    contracted: string | null;
     ul_group: string | null;
-};
-
-const STAGE_BADGE_CLASSES: Record<string, string> = {
-    usulan: 'bg-status-pending-surface text-status-pending',
-    perencanaan: 'bg-secondary text-secondary-foreground',
-    pelaksanaan: 'bg-primary/10 text-primary',
-    keuangan: 'bg-status-berjalan-surface text-status-berjalan',
-    selesai: 'bg-status-selesai-surface text-status-selesai',
-    batal: 'bg-status-batal-surface text-status-batal',
 };
 
 export default function UlMonitoringIndex({
     ulGroup,
     scopeLabel,
-    stageCounts,
+    summary,
     procurements,
     filters,
     unitOptions,
+    contractFormats = [],
     ulOptions,
-    stageOptions,
 }: {
     ulGroup: UlGroupInfo | null;
     scopeLabel: string;
-    stageCounts: StageCounts;
+    summary: SummaryCounts;
     procurements: Paginated<ProcurementMonitorRow>;
     filters: Filters;
     unitOptions: Array<{ value: number; label: string }>;
+    contractFormats?: Array<{
+        value: number;
+        label: string;
+        description?: string | null;
+    }>;
     ulOptions: UlOption[];
-    stageOptions: Array<{ value: string; label: string }>;
 }) {
     const [search, setSearch] = useState(filters.search ?? '');
 
     const visit = (overrides: Record<string, string | number | null>) => {
         const merged = {
             search: filters.search,
-            stage: filters.stage,
             target_unit_id: filters.target_unit_id,
+            contract_number_format_id: filters.contract_number_format_id,
+            contracted: filters.contracted,
             ul_group: filters.ul_group,
             ...overrides,
         };
@@ -145,47 +138,26 @@ export default function UlMonitoringIndex({
         {
             key: null as string | null,
             label: 'Total Pengadaan',
-            value: stageCounts.total,
+            value: summary.total,
             color: VIZ.blue,
         },
         {
-            key: 'usulan',
-            label: 'Usulan',
-            value: stageCounts.usulan,
-            color: VIZ.grey,
-        },
-        {
-            key: 'perencanaan',
-            label: 'Perencanaan',
-            value: stageCounts.perencanaan,
-            color: VIZ.sky,
-        },
-        {
-            key: 'pelaksanaan',
-            label: 'Pelaksanaan',
-            value: stageCounts.pelaksanaan,
-            color: VIZ.blue,
-        },
-        {
-            key: 'keuangan',
-            label: 'Penyerahan & Bayar',
-            value: stageCounts.keuangan,
-            color: VIZ.navy,
-        },
-        {
-            key: 'selesai',
-            label: 'Selesai',
-            value: stageCounts.selesai,
+            key: '1',
+            label: 'Sudah Terkontrak',
+            value: summary.contracted,
             color: VIZ.green,
         },
     ];
 
     const isFiltered =
         filters.search !== null ||
-        filters.stage !== null ||
-        filters.target_unit_id !== null;
+        filters.target_unit_id !== null ||
+        filters.contract_number_format_id !== null ||
+        filters.contracted !== null;
 
-    const pageTitle = ulGroup ? `Pengadaan ${scopeLabel}` : 'Daftar Pengadaan';
+    const pageTitle = ulGroup
+        ? `Daftar Pengadaan ${scopeLabel}`
+        : 'Daftar Pengadaan Seluruh UL';
     const unitListText = unitOptions.map((option) => option.label).join(', ');
 
     return (
@@ -194,35 +166,35 @@ export default function UlMonitoringIndex({
                 title={
                     ulGroup
                         ? `Daftar Pengadaan ${scopeLabel}`
-                        : 'Pantau Pengadaan UL'
+                        : 'Daftar Pengadaan UL'
                 }
             />
 
             <div className="flex flex-col gap-5 p-4 md:p-6">
                 <PageHeader
-                    eyebrow="SIM-SCM UP Kendari · Pantau Pengadaan UL"
+                    eyebrow="SIM-SCM UP Kendari · Daftar Pengadaan UL"
                     title={pageTitle}
                     description={
                         unitOptions.length > 0
-                            ? `Unit cakupan: ${unitListText}. Hanya menampilkan tahap, identitas utama, dan status kelengkapan checklist.`
+                            ? `Unit cakupan: ${unitListText}. Menampilkan status terkontrak dan unduhan dokumen kontrak bertanda tangan.`
                             : scopeLabel === 'Belum ada unit ditandai'
                               ? 'Akun ini belum memiliki unit pembangkit yang ditandai. Hubungi Administrator.'
-                              : 'Progres tahapan dan status kelengkapan checklist dokumen tanpa akses berkas.'
+                              : 'Menampilkan status terkontrak dan unduhan dokumen kontrak bertanda tangan.'
                     }
                     actions={
                         <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary/70 px-3 py-1.5 text-xs font-medium text-secondary-foreground">
                             <Eye className="size-3.5 text-primary" />
-                            Mode pantau · Hanya baca
+                            Hanya baca
                         </span>
                     }
                 />
 
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+                <div className="grid max-w-xl gap-3 sm:grid-cols-2">
                     {cards.map((card) => {
                         const active =
                             card.key === null
-                                ? filters.stage === null
-                                : filters.stage === card.key;
+                                ? filters.contracted === null
+                                : filters.contracted === card.key;
 
                         return (
                             <button
@@ -230,7 +202,7 @@ export default function UlMonitoringIndex({
                                 type="button"
                                 onClick={() =>
                                     visit({
-                                        stage:
+                                        contracted:
                                             card.key === null || active
                                                 ? null
                                                 : card.key,
@@ -322,7 +294,7 @@ export default function UlMonitoringIndex({
                             </div>
                         )}
 
-                        {unitOptions.length > 0 && (
+                        {unitOptions.length > 1 && (
                             <div className="w-full space-y-1.5 sm:w-48">
                                 <Label className="section-label">
                                     Unit Tujuan
@@ -360,13 +332,55 @@ export default function UlMonitoringIndex({
                             </div>
                         )}
 
+                        {contractFormats.length > 0 && (
+                            <div className="w-full space-y-1.5 sm:w-44">
+                                <Label className="section-label">
+                                    Metode Pengadaan
+                                </Label>
+                                <Select
+                                    value={
+                                        filters.contract_number_format_id ===
+                                        null
+                                            ? ALL
+                                            : String(
+                                                  filters.contract_number_format_id,
+                                              )
+                                    }
+                                    onValueChange={(value) =>
+                                        visit({
+                                            contract_number_format_id:
+                                                value === ALL ? null : value,
+                                        })
+                                    }
+                                >
+                                    <SelectTrigger className="w-0 min-w-full">
+                                        <SelectValue placeholder="Semua" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value={ALL}>
+                                            Semua
+                                        </SelectItem>
+                                        {contractFormats.map((option) => (
+                                            <SelectItem
+                                                key={option.value}
+                                                value={String(option.value)}
+                                            >
+                                                {option.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        )}
+
                         <div className="w-full space-y-1.5 sm:w-44">
-                            <Label className="section-label">Tahap</Label>
+                            <Label className="section-label">Status</Label>
                             <Select
-                                value={filters.stage ?? ALL}
+                                value={filters.contracted ?? ALL}
                                 onValueChange={(value) =>
                                     visit({
-                                        stage: value === ALL ? null : value,
+                                        contracted:
+                                            value === ALL ? null : value,
                                     })
                                 }
                             >
@@ -375,14 +389,9 @@ export default function UlMonitoringIndex({
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value={ALL}>Semua</SelectItem>
-                                    {stageOptions.map((option) => (
-                                        <SelectItem
-                                            key={option.value}
-                                            value={option.value}
-                                        >
-                                            {option.label}
-                                        </SelectItem>
-                                    ))}
+                                    <SelectItem value="1">
+                                        Sudah Terkontrak
+                                    </SelectItem>
                                 </SelectContent>
                             </Select>
                         </div>
@@ -400,8 +409,9 @@ export default function UlMonitoringIndex({
                                         setSearch('');
                                         visit({
                                             search: null,
-                                            stage: null,
                                             target_unit_id: null,
+                                            contract_number_format_id: null,
+                                            contracted: null,
                                         });
                                     }}
                                 >
@@ -428,131 +438,121 @@ export default function UlMonitoringIndex({
                                         <TableRow className="hover:bg-transparent">
                                             <TableHead>Pengadaan</TableHead>
                                             <TableHead>Unit Tujuan</TableHead>
-                                            <TableHead>Tahap</TableHead>
-                                            <TableHead>
-                                                Status Progres
-                                            </TableHead>
-                                            <TableHead>PIC</TableHead>
-                                            <TableHead>
-                                                Progres Checklist
-                                            </TableHead>
+                                            <TableHead>Status</TableHead>
                                             <TableHead className="text-right">
-                                                Aksi
+                                                Dokumen Kontrak
                                             </TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
                                         {procurements.data.map((row) => (
                                             <TableRow key={row.id}>
-                                                <TableCell className="max-w-sm">
-                                                    <Link
-                                                        href={ulMonitoring.show(
-                                                            row.id,
-                                                        )}
-                                                        className="block truncate font-medium text-foreground hover:text-primary"
-                                                    >
+                                                <TableCell className="max-w-md">
+                                                    <p className="truncate font-medium text-foreground">
                                                         {row.name}
-                                                    </Link>
-                                                    <p className="tabular truncate text-xs text-muted-foreground">
-                                                        {row.number}
-                                                        {row.work_director
-                                                            ? ` · ${row.work_director}`
-                                                            : ''}
                                                     </p>
+                                                    <div className="mt-0.5 flex items-center gap-2">
+                                                        <span className="tabular truncate text-xs text-muted-foreground">
+                                                            {row.number}
+                                                        </span>
+                                                        {row.contract_format && (
+                                                            <span className="inline-flex shrink-0 items-center rounded-sm bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground">
+                                                                {
+                                                                    row.contract_format
+                                                                }
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 </TableCell>
-                                                <TableCell className="text-xs text-muted-foreground">
+                                                <TableCell className="text-sm text-muted-foreground">
                                                     {row.target_units}
                                                 </TableCell>
                                                 <TableCell>
-                                                    <span
-                                                        className={cn(
-                                                            'inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-medium',
-                                                            STAGE_BADGE_CLASSES[
-                                                                row.stage
-                                                            ] ??
-                                                                'bg-muted text-muted-foreground',
-                                                        )}
-                                                    >
-                                                        {row.stage_label}
-                                                    </span>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <StatusBadge
-                                                        label={
-                                                            row.progress_status
-                                                                .name
-                                                        }
-                                                        category={
-                                                            row.progress_status
-                                                                .category
-                                                        }
-                                                    />
-                                                </TableCell>
-                                                <TableCell className="text-xs text-muted-foreground">
-                                                    <p>
-                                                        Perencana:{' '}
-                                                        <span className="text-foreground">
-                                                            {row.planner ?? '—'}
+                                                    {row.is_contracted ? (
+                                                        <span className="inline-flex items-center rounded-sm bg-status-selesai-surface px-2 py-0.5 text-xs font-medium text-status-selesai">
+                                                            Terkontrak
                                                         </span>
-                                                    </p>
-                                                    <p>
-                                                        Pelaksana:{' '}
-                                                        <span className="text-foreground">
-                                                            {row.executor ??
-                                                                '—'}
+                                                    ) : (
+                                                        <span className="text-xs text-muted-foreground">
+                                                            —
                                                         </span>
-                                                    </p>
-                                                </TableCell>
-                                                <TableCell className="min-w-36">
-                                                    <div className="flex items-center justify-between text-xs">
-                                                        <span className="tabular font-medium text-foreground">
-                                                            {
-                                                                row.checklist_percent
-                                                            }
-                                                            %
-                                                        </span>
-                                                        <span className="tabular text-muted-foreground">
-                                                            {
-                                                                row.checklist_completed
-                                                            }
-                                                            /
-                                                            {
-                                                                row.checklist_total
-                                                            }
-                                                        </span>
-                                                    </div>
-                                                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                                                        <div
-                                                            className="h-full rounded-full bg-primary transition-[width] duration-300"
-                                                            style={{
-                                                                width: `${row.checklist_percent}%`,
-                                                            }}
-                                                        />
-                                                    </div>
-                                                    {row.target_completion_date && (
-                                                        <p className="mt-1 text-[11px] text-muted-foreground">
-                                                            Target:{' '}
-                                                            {formatDate(
-                                                                row.target_completion_date,
-                                                            )}
-                                                        </p>
                                                     )}
                                                 </TableCell>
                                                 <TableCell className="text-right whitespace-nowrap">
-                                                    <Button
-                                                        asChild
-                                                        size="sm"
-                                                        variant="outline"
-                                                    >
-                                                        <Link
-                                                            href={ulMonitoring.show(
-                                                                row.id,
-                                                            )}
+                                                    {!row.is_contracted ? (
+                                                        <span className="text-xs text-muted-foreground">
+                                                            —
+                                                        </span>
+                                                    ) : row.contract_files
+                                                          .length === 0 ? (
+                                                        <span className="text-xs text-muted-foreground">
+                                                            Berkas belum
+                                                            tersedia
+                                                        </span>
+                                                    ) : row.contract_files
+                                                          .length === 1 ? (
+                                                        <Button
+                                                            asChild
+                                                            size="sm"
+                                                            variant="outline"
                                                         >
-                                                            Detail Progres
-                                                            <ChevronRight className="size-3.5" />
-                                                        </Link>
-                                                    </Button>
+                                                            <a
+                                                                href={
+                                                                    row
+                                                                        .contract_files[0]
+                                                                        .download_url
+                                                                }
+                                                            >
+                                                                <Download className="size-3.5" />
+                                                                Unduh Kontrak
+                                                            </a>
+                                                        </Button>
+                                                    ) : (
+                                                        <DropdownMenu>
+                                                            <DropdownMenuTrigger
+                                                                asChild
+                                                            >
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                >
+                                                                    <Download className="size-3.5" />
+                                                                    Unduh
+                                                                    Kontrak (
+                                                                    {
+                                                                        row
+                                                                            .contract_files
+                                                                            .length
+                                                                    }
+                                                                    )
+                                                                    <ChevronDown className="size-3.5" />
+                                                                </Button>
+                                                            </DropdownMenuTrigger>
+                                                            <DropdownMenuContent align="end">
+                                                                {row.contract_files.map(
+                                                                    (file) => (
+                                                                        <DropdownMenuItem
+                                                                            key={
+                                                                                file.id
+                                                                            }
+                                                                            asChild
+                                                                        >
+                                                                            <a
+                                                                                href={
+                                                                                    file.download_url
+                                                                                }
+                                                                            >
+                                                                                <Download className="size-3.5" />
+                                                                                {
+                                                                                    file.label
+                                                                                }
+                                                                            </a>
+                                                                        </DropdownMenuItem>
+                                                                    ),
+                                                                )}
+                                                            </DropdownMenuContent>
+                                                        </DropdownMenu>
+                                                    )}
                                                 </TableCell>
                                             </TableRow>
                                         ))}
@@ -570,6 +570,6 @@ export default function UlMonitoringIndex({
 
 UlMonitoringIndex.layout = {
     breadcrumbs: [
-        { title: 'Pantau Pengadaan UL', href: ulMonitoring.index() },
+        { title: 'Daftar Pengadaan UL', href: ulMonitoring.index() },
     ],
 };

@@ -11,6 +11,7 @@ import procurements from '@/routes/procurements';
 import type {
     Auth,
     FilterOptions,
+    Option,
     Paginated,
     ProcurementFilters,
     ProcurementRow,
@@ -31,6 +32,7 @@ export default function ProcurementIndex({
     procurements: page,
     filters,
     options,
+    contractFormats,
 }: {
     /** A partner opened from a link elsewhere (?mitra=). */
     partner: OpenPartner | null;
@@ -38,6 +40,7 @@ export default function ProcurementIndex({
     procurements: Paginated<ProcurementRow>;
     filters: ProcurementFilters;
     options: FilterOptions;
+    contractFormats: Option[];
 }) {
     const { auth } = usePage<{ auth: Auth }>().props;
     const persist: Record<string, string> = partner
@@ -74,6 +77,14 @@ export default function ProcurementIndex({
                     url={procurements.index().url}
                     filters={filters}
                     options={options}
+                    extraSelects={[
+                        {
+                            name: 'contract_number_format_id',
+                            label: 'Metode Pengadaan',
+                            options: contractFormats,
+                            value: filters.contract_number_format_id,
+                        },
+                    ]}
                     persist={persist}
                 />
 

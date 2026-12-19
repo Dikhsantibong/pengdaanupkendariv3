@@ -3683,3 +3683,16 @@ DO dan amandemen kini berjalan dengan alur yang **sama**:
 - **Manajemen Pengguna:** Administrator wajib memilih minimal satu unit pembangkit yang dipantau saat membuat atau mengubah akun `pemantau_ul` dengan tombol cepat *Pilih semua unit UL ini* dan *Kosongkan*. Kolom *Bidang* menampilkan daftar unit yang ditandai untuk `pemantau_ul` dan keterangan *Seluruh unit cakupan* untuk `manager_ul`.
 - **Seeder & Migrasi:** `2026_12_19_061518_create_target_unit_user_table` membuat tabel pivot dan memanggil `UlMonitorUserSeeder::syncMonitoredUnits()` untuk menandai seluruh 41 akun `pemantau_ul` eksisting tanpa menimpa pengaturan manual berikutnya.
 - **Test:** `UlMonitoringTest`, `CashCardTest`, `UserManagementTest`.
+
+### Filter Metode Pengadaan (SPK, SPPL, PJ) di Daftar Pengadaan (19 Desember 2026)
+
+- Menambahkan dropdown filter **Metode Pengadaan** yang bersumber dari data master `ContractNumberFormat` (`MasterDataOptions::contractFormats()`: SPK, SPPL, PJ; tanpa Amd dan DO) pada halaman **Daftar Pengadaan** (`/procurements`) melalui `extraSelects` di `ProcurementFilterBar` dan pada **Daftar Pengadaan UL** (`/pantau-ul`) agar konsisten dengan menu Manager UL & Pemantau UL.
+- Query parameter yang dipakai adalah `contract_number_format_id`, selaras dengan halaman Perencanaan dan Pelaksanaan.
+- **Test:** `ContractFormatFilterTest::test_the_procurement_list_is_filtered_by_contract_format_and_excludes_amd_and_do`, `UlMonitoringTest::test_ul_monitoring_list_filters_by_contract_format_and_excludes_amd_and_do`.
+
+### Penyederhanaan Daftar Pengadaan & Unduhan Kontrak untuk Manager UL dan TL UL (19 Desember 2026)
+
+- Halaman `/pantau-ul` untuk **Manager UL** (`manager_ul`) dan **TL / Admin UL** (`pemantau_ul`) disederhanakan: seluruh halaman **Detail Progres** (`/pantau-ul/{procurement}`, `show.tsx`), status progres rinci, tahapan pipeline, progres checklist, PIC, dan data detail lainnya dihapus/tidak ditampilkan.
+- Daftar hanya menampilkan **Pengadaan** (nama, nomor, lencana format kontrak SPK/SPPL/PJ), **Unit Tujuan**, **Status** (lencana *Terkontrak* hanya bila sudah terkontrak dan tidak batal), serta tombol **Unduh Kontrak** untuk berkas kontrak bertanda tangan (`spk`, `spk-pasal`, `purchase-order`, `lampiran-sp`).
+- Rute baru `GET /pantau-ul/{procurement}/kontrak/{upload}` (`ul-monitoring.contract`) memvalidasi cakupan unit, status terkontrak, kepemilikan pengadaan, dan jenis dokumen kontrak; dokumen non-kontrak (mis. RKS/TOR/HPE) ditolak (`404`). Role lain tidak terpengaruh.
+- **Test:** `UlMonitoringTest` diperbarui (menghapus asersi halaman detail dan menambah pengujian keamanan status terkontrak serta unduhan kontrak).

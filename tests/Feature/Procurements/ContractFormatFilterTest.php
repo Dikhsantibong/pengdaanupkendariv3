@@ -109,6 +109,39 @@ class ContractFormatFilterTest extends TestCase
         }
     }
 
+    public function test_the_procurement_list_is_filtered_by_contract_format_and_excludes_amd_and_do(): void
+    {
+        $user = User::factory()->administrator()->create();
+        [$spk, $sppl] = $this->formats();
+        $pj = ContractNumberFormat::factory()->create(['code' => 'PJ']);
+        ContractNumberFormat::factory()->create(['code' => 'Amd', 'for_amendment' => true]);
+        ContractNumberFormat::factory()->create(['code' => 'DO', 'for_delivery_order' => true]);
+
+        $spkJob = Procurement::factory()->create(['contract_number_format_id' => $spk->id]);
+        $spplJob = Procurement::factory()->create(['contract_number_format_id' => $sppl->id]);
+        $pjJob = Procurement::factory()->create(['contract_number_format_id' => $pj->id]);
+
+        $this->actingAs($user)
+            ->get(route('procurements.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.contract_number_format_id', null)
+                ->where('contractFormats', fn ($formats) => collect($formats)->pluck('label')->sort()->values()->all() === ['PJ', 'SPK', 'SPPL'])
+                ->has('procurements.data', 3)
+            );
+
+        foreach ([[$spk, $spkJob], [$sppl, $spplJob], [$pj, $pjJob]] as [$format, $match]) {
+            $this->actingAs($user)
+                ->get(route('procurements.index', ['contract_number_format_id' => $format->id]))
+                ->assertOk()
+                ->assertInertia(fn ($page) => $page
+                    ->where('filters.contract_number_format_id', $format->id)
+                    ->has('procurements.data', 1)
+                    ->where('procurements.data.0.id', $match->id)
+                );
+        }
+    }
+
     /**
      * @return array{0: ContractNumberFormat, 1: ContractNumberFormat}
      */

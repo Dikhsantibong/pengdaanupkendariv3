@@ -2,35 +2,53 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\FinanceSection;
-use App\Enums\PaymentApprovalState;
 use App\Enums\PlanningApprovalState;
-use App\Enums\ProcurementStage;
-use App\Enums\ProposalState;
 use App\Enums\StatusCategory;
+use App\Enums\SystemStatus;
 use App\Enums\UlGroup;
 use App\Enums\UserRole;
-use App\Models\DocumentType;
 use App\Models\Procurement;
-use App\Models\ProcurementChecklist;
+use App\Models\ProcurementDocument;
+use App\Models\ProcurementDocumentUpload;
 use App\Models\TargetUnit;
 use App\Models\User;
-use App\Support\DashboardStage;
-use App\Support\ProposalDocuments;
+use App\Services\SignedDocumentStore;
+use App\Support\MasterDataOptions;
+use App\Support\UploadedFileType;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Read-only UL procurement monitoring room: exposes procurement stage progress
- * and checklist/document completion statuses for a single UL without exposing
- * financial figures, uploaded file names, previews, or download links.
+ * Minimal UL procurement list for Manager UL and Pemantau UL (TL/Admin UL):
+ * exposes only basic identity, whether the procurement is contracted, and
+ * secure download links for signed contract documents.
+ *
+ * Granular progress statuses, stage pipelines, checklist progress, PICs,
+ * financial values, and non-contract documents are strictly hidden.
  */
 class UlMonitoringController extends Controller
 {
     /**
-     * Show the UL-scoped list of procurements with stage summary counts.
+     * Document type families considered contract documents eligible for download.
+     *
+     * @var list<string>
+     */
+    private const CONTRACT_DOCUMENT_FAMILIES = [
+        'spk',
+        'spk-pasal',
+        'purchase-order',
+        'lampiran-sp',
+    ];
+
+    public function __construct(
+        protected SignedDocumentStore $signed,
+    ) {}
+
+    /**
+     * Show the minimal UL-scoped procurement list with contracted status and downloads.
      */
     public function index(Request $request): Response
     {
@@ -42,67 +60,57 @@ class UlMonitoringController extends Controller
         $base = fn (): Builder => Procurement::query()
             ->when($unitIds !== null, fn (Builder $query) => $query->forTargetUnitIds($unitIds));
 
-        $stageCounts = DashboardStage::counts($base());
-        $stageCounts['total'] = array_sum($stageCounts);
+        $summary = [
+            'total' => $base()->count(),
+            'contracted' => $this->applyContractedScope($base())->count(),
+        ];
 
         $search = $request->string('search')->trim()->value() ?: null;
-        $stageFilter = $request->string('stage')->value() ?: null;
-        $allowedStages = array_keys(DashboardStage::LABELS);
-        $stage = $stageFilter !== null && in_array($stageFilter, $allowedStages, true) ? $stageFilter : null;
+        $contractedOnly = $request->string('contracted')->value() === '1';
 
         $unitOptions = $this->unitOptionsForIds($unitIds);
         $allowedUnitIds = array_column($unitOptions, 'value');
         $requestedUnitId = $request->integer('target_unit_id') ?: null;
         $targetUnitId = $requestedUnitId !== null && in_array($requestedUnitId, $allowedUnitIds, true) ? $requestedUnitId : null;
 
+        $contractFormats = MasterDataOptions::contractFormats();
+        $allowedFormatIds = array_column($contractFormats, 'value');
+        $requestedFormatId = $request->integer('contract_number_format_id') ?: null;
+        $contractNumberFormatId = $requestedFormatId !== null && in_array($requestedFormatId, $allowedFormatIds, true) ? $requestedFormatId : null;
+
         $procurements = $base()
             ->with([
                 'targetUnit',
                 'targetUnits',
-                'workDirector',
+                'contractNumberFormat',
                 'progressStatus',
-                'planner:id,name',
-                'executor:id,name',
-                'checklists.checklistItem',
+                'documents.documentType',
+                'documents.signedUploads',
             ])
             ->when($search !== null, fn (Builder $query) => $query->where(function (Builder $inner) use ($search): void {
                 $inner->where('number', 'like', "%{$search}%")
                     ->orWhere('name', 'like', "%{$search}%");
             }))
-            ->when($stage !== null, fn (Builder $query) => DashboardStage::where($query, $stage))
             ->when($targetUnitId !== null, fn (Builder $query) => $query->where(function (Builder $inner) use ($targetUnitId): void {
                 $inner->where('procurements.target_unit_id', $targetUnitId)
                     ->orWhereHas('targetUnits', fn (Builder $units) => $units->where('target_units.id', $targetUnitId));
             }))
+            ->when($contractNumberFormatId !== null, fn (Builder $query) => $query->where('contract_number_format_id', $contractNumberFormatId))
+            ->when($contractedOnly, fn (Builder $query) => $this->applyContractedScope($query))
             ->latest('procurements.id')
             ->paginate(15)
             ->withQueryString()
             ->through(function (Procurement $procurement): array {
-                $stageKey = $this->stageKeyOf($procurement);
-                $mandatory = $procurement->checklists->filter(
-                    fn (ProcurementChecklist $row): bool => ! ($row->checklistItem?->is_optional ?? false),
-                );
-                $total = $mandatory->count();
-                $completed = $mandatory->where('is_completed', true)->count();
+                $isContracted = $this->isContracted($procurement);
 
                 return [
                     'id' => $procurement->id,
                     'number' => $procurement->number,
                     'name' => $procurement->name,
+                    'contract_format' => $procurement->contractNumberFormat?->code,
                     'target_units' => $procurement->targetUnitNames() ?: '—',
-                    'work_director' => $procurement->workDirector?->name,
-                    'stage' => $stageKey,
-                    'stage_label' => DashboardStage::LABELS[$stageKey] ?? $stageKey,
-                    'progress_status' => [
-                        'name' => $procurement->progressStatus?->name ?? '—',
-                        'category' => $procurement->progressStatus?->category?->value ?? StatusCategory::Pending->value,
-                    ],
-                    'planner' => $procurement->planner?->name,
-                    'executor' => $procurement->executor?->name,
-                    'target_completion_date' => $procurement->target_completion_date?->toDateString(),
-                    'checklist_completed' => $completed,
-                    'checklist_total' => $total,
-                    'checklist_percent' => $total > 0 ? (int) round(($completed / $total) * 100) : 0,
+                    'is_contracted' => $isContracted,
+                    'contract_files' => $isContracted ? $this->contractDocumentsFor($procurement) : [],
                 ];
             });
 
@@ -113,135 +121,58 @@ class UlMonitoringController extends Controller
                 'units' => array_column($unitOptions, 'label'),
             ],
             'scopeLabel' => $scopeLabel,
-            'stageCounts' => $stageCounts,
+            'summary' => $summary,
             'procurements' => $procurements,
             'filters' => [
                 'search' => $search,
-                'stage' => $stage,
                 'target_unit_id' => $targetUnitId,
+                'contract_number_format_id' => $contractNumberFormatId,
+                'contracted' => $contractedOnly ? '1' : null,
                 'ul_group' => $group?->value,
             ],
             'unitOptions' => $unitOptions,
+            'contractFormats' => $contractFormats,
             'ulOptions' => $request->user()->isAdministrator() ? UlGroup::options() : [],
-            'stageOptions' => collect(DashboardStage::LABELS)
-                ->map(fn (string $label, string $value): array => ['value' => $value, 'label' => $label])
-                ->values()
-                ->all(),
         ]);
     }
 
     /**
-     * Show one procurement's stage position and checklist/document completion
-     * statuses strictly without file names, previews, or downloads.
+     * Download a signed contract file for a contracted procurement within the user's scope.
      */
-    public function show(Request $request, Procurement $procurement): Response
-    {
+    public function downloadContract(
+        Request $request,
+        Procurement $procurement,
+        ProcurementDocumentUpload $upload,
+    ): StreamedResponse {
         $access = $this->resolveAccess($request);
-        $group = $access['group'];
-        $unitIds = $access['unitIds'];
-        $scopeLabel = $access['scopeLabel'];
 
-        if ($unitIds !== null) {
+        if ($access['unitIds'] !== null) {
             abort_unless(
-                Procurement::query()->forTargetUnitIds($unitIds)->whereKey($procurement->id)->exists(),
+                Procurement::query()->forTargetUnitIds($access['unitIds'])->whereKey($procurement->id)->exists(),
                 403,
             );
         }
 
-        $procurement->load([
-            'targetUnit',
-            'targetUnits',
-            'workDirector',
-            'procurementMethod',
-            'contractType',
-            'progressStatus',
-            'planner:id,name',
-            'executor:id,name',
-            'checklists.checklistItem.documentTypes',
-            'checklists.files:id,procurement_checklist_id',
-            'documents.signedUploads:id,procurement_document_id',
-            'statusHistories',
-        ]);
+        $procurement->loadMissing('progressStatus');
+        abort_unless($this->isContracted($procurement), 403);
 
-        $stages = [
-            $this->buildProposalStage($procurement),
-            $this->buildChecklistStage(
-                key: 'perencanaan',
-                label: 'Perencanaan',
-                state: $this->planningStageState($procurement),
-                statusLabel: $this->approvalLabel($procurement->planning_approval_state),
-                rows: $procurement->checklists->where('stage', ProcurementStage::Perencanaan),
-                procurement: $procurement,
-            ),
-            $this->buildChecklistStage(
-                key: 'pelaksanaan',
-                label: 'Pelaksanaan',
-                state: $this->executionStageState($procurement),
-                statusLabel: $this->approvalLabel($procurement->execution_approval_state),
-                rows: $procurement->checklists->where('stage', ProcurementStage::Pelaksanaan),
-                procurement: $procurement,
-            ),
-            $this->buildChecklistStage(
-                key: 'penyerahan',
-                label: 'Penyerahan',
-                state: $this->handoverStageState($procurement),
-                statusLabel: $this->approvalLabel($procurement->handover_approval_state),
-                rows: $procurement->checklists->filter(
-                    fn (ProcurementChecklist $row): bool => $row->financeSection() === FinanceSection::Penyerahan,
-                ),
-                procurement: $procurement,
-            ),
-            $this->buildChecklistStage(
-                key: 'pembayaran',
-                label: 'Pembayaran',
-                state: $this->paymentStageState($procurement),
-                statusLabel: $this->paymentApprovalLabel($procurement->payment_approval_state, $procurement->completed_at !== null),
-                rows: $procurement->checklists->filter(
-                    fn (ProcurementChecklist $row): bool => $row->financeSection() === FinanceSection::Pembayaran,
-                ),
-                procurement: $procurement,
-            ),
-        ];
+        $upload->loadMissing('document.documentType');
+        $document = $upload->document;
 
-        $stageKey = $this->stageKeyOf($procurement);
+        abort_unless($document !== null && $document->procurement_id === $procurement->id, 404);
+        abort_unless(
+            $document->documentType !== null
+                && in_array($document->documentType->familyCode(), self::CONTRACT_DOCUMENT_FAMILIES, true),
+            404,
+        );
 
-        return Inertia::render('ul-monitoring/show', [
-            'ulGroup' => $group === null ? null : [
-                'value' => $group->value,
-                'label' => $group->label(),
-            ],
-            'scopeLabel' => $scopeLabel,
-            'procurement' => [
-                'id' => $procurement->id,
-                'number' => $procurement->number,
-                'name' => $procurement->name,
-                'target_units' => $procurement->targetUnitNames() ?: '—',
-                'work_director' => $procurement->workDirector?->name,
-                'method' => $procurement->procurementMethod?->name,
-                'contract_type' => $procurement->contractType?->name,
-                'planner' => $procurement->planner?->name,
-                'executor' => $procurement->executor?->name,
-                'target_completion_date' => $procurement->target_completion_date?->toDateString(),
-                'stage' => $stageKey,
-                'stage_label' => DashboardStage::LABELS[$stageKey] ?? $stageKey,
-                'progress_status' => [
-                    'name' => $procurement->progressStatus?->name ?? '—',
-                    'category' => $procurement->progressStatus?->category?->value ?? StatusCategory::Pending->value,
-                ],
-                'is_cancelled' => $procurement->progressStatus?->category === StatusCategory::Batal,
-                'completed_at' => $procurement->completed_at?->toDateTimeString(),
-            ],
-            'stages' => $stages,
-            'statusHistory' => $procurement->statusHistories
-                ->sortByDesc(fn ($history): int => $history->created_at?->getTimestamp() ?? 0)
-                ->values()
-                ->map(fn ($history): array => [
-                    'id' => $history->id,
-                    'status_name' => $history->status_name ?: '—',
-                    'changed_at' => $history->created_at?->toDateTimeString(),
-                ])
-                ->all(),
-        ]);
+        return UploadedFileType::respond(
+            $this->signed->disk(),
+            $upload->path,
+            $upload->file_name,
+            $upload->mime,
+            false,
+        );
     }
 
     /**
@@ -334,227 +265,82 @@ class UlMonitoringController extends Controller
     }
 
     /**
-     * Compute the procurement's stage key consistently with DashboardStage.
+     * Determine whether a procurement has reached contracted status (and is not cancelled).
      */
-    protected function stageKeyOf(Procurement $procurement): string
+    protected function isContracted(Procurement $procurement): bool
     {
         if ($procurement->progressStatus?->category === StatusCategory::Batal) {
-            return 'batal';
+            return false;
         }
 
-        if ($procurement->completed_at !== null) {
-            return 'selesai';
-        }
-
-        if ($procurement->finance_submitted_at !== null) {
-            return 'keuangan';
-        }
-
-        if ($procurement->planning_approval_state === PlanningApprovalState::Disetujui) {
-            return 'pelaksanaan';
-        }
-
-        if ($procurement->proposal_state === ProposalState::Disetujui) {
-            return 'perencanaan';
-        }
-
-        return 'usulan';
+        return $procurement->finance_submitted_at !== null
+            || $procurement->completed_at !== null
+            || $procurement->execution_approval_state === PlanningApprovalState::Disetujui
+            || in_array(
+                $procurement->progressStatus?->system_key,
+                [SystemStatus::Terkontrak->value, SystemStatus::Selesai->value],
+                true,
+            );
     }
 
     /**
-     * @return array<string, mixed>
+     * Narrow a procurement query to contracted (non-cancelled) records.
+     *
+     * @param  Builder<Procurement>  $query
+     * @return Builder<Procurement>
      */
-    protected function buildProposalStage(Procurement $procurement): array
+    protected function applyContractedScope(Builder $query): Builder
     {
-        $types = DocumentType::query()
-            ->whereIn('code', array_keys(ProposalDocuments::TYPES))
-            ->get()
-            ->sortBy(fn (DocumentType $type): int => (int) array_search($type->code, array_keys(ProposalDocuments::TYPES), true))
+        return $query
+            ->where(function (Builder $notCancelled): void {
+                $notCancelled->whereNull('progress_status_id')
+                    ->orWhereHas('progressStatus', fn (Builder $status) => $status->where('category', '!=', StatusCategory::Batal->value));
+            })
+            ->where(function (Builder $contracted): void {
+                $contracted->whereNotNull('finance_submitted_at')
+                    ->orWhereNotNull('completed_at')
+                    ->orWhere('execution_approval_state', PlanningApprovalState::Disetujui->value)
+                    ->orWhereHas('progressStatus', fn (Builder $status) => $status->whereIn('system_key', [
+                        SystemStatus::Terkontrak->value,
+                        SystemStatus::Selesai->value,
+                    ]));
+            });
+    }
+
+    /**
+     * Signed contract documents available for download on a contracted procurement.
+     *
+     * @return list<array{id: int, label: string, download_url: string}>
+     */
+    protected function contractDocumentsFor(Procurement $procurement): array
+    {
+        $order = array_flip(self::CONTRACT_DOCUMENT_FAMILIES);
+
+        $documents = $procurement->documents
+            ->filter(function (ProcurementDocument $document): bool {
+                return $document->documentType !== null
+                    && in_array($document->documentType->familyCode(), self::CONTRACT_DOCUMENT_FAMILIES, true)
+                    && $document->signedUploads->isNotEmpty();
+            })
+            ->sortBy(fn (ProcurementDocument $document): int => $order[$document->documentType->familyCode()] ?? 999)
             ->values();
 
-        $items = $types->map(function (DocumentType $type, int $index) use ($procurement): array {
-            $document = $procurement->documents->firstWhere('document_type_id', $type->id);
-            $isSigned = $document !== null && $document->signedUploads->isNotEmpty();
+        $files = [];
 
-            return [
-                'id' => 'proposal-'.$type->code,
-                'order' => $index + 1,
-                'name' => ProposalDocuments::TYPES[$type->code],
-                'is_required' => true,
-                'is_completed' => $isSigned,
-                'completed_at' => $isSigned ? $document->updated_at?->toDateTimeString() : null,
-                'document_status' => $isSigned
-                    ? 'Tervalidasi'
-                    : ($document !== null ? 'Draft' : 'Belum dilengkapi'),
-            ];
-        })->values()->all();
+        foreach ($documents as $document) {
+            $uploads = $document->signedUploads->sortBy('id')->values();
+            $baseLabel = $document->documentType->nameFor($procurement);
+            $multiple = $uploads->count() > 1;
 
-        $completed = count(array_filter($items, fn (array $item): bool => $item['is_completed']));
-        $total = count($items);
-        $state = $procurement->proposal_state === ProposalState::Disetujui ? 'done' : 'active';
-
-        return [
-            'key' => 'usulan',
-            'label' => 'Usulan',
-            'state' => $state,
-            'status_label' => match ($procurement->proposal_state) {
-                ProposalState::MenungguPersetujuanTl => 'Menunggu Persetujuan TL',
-                ProposalState::MenungguPersetujuan => 'Menunggu Persetujuan Asman',
-                ProposalState::Dikembalikan => 'Dikembalikan',
-                ProposalState::Disetujui => 'Disetujui',
-                default => 'Draft Usulan',
-            },
-            'completed_count' => $completed,
-            'total_count' => $total,
-            'items' => $items,
-        ];
-    }
-
-    /**
-     * @param  iterable<int, ProcurementChecklist>  $rows
-     * @return array<string, mixed>
-     */
-    protected function buildChecklistStage(
-        string $key,
-        string $label,
-        string $state,
-        string $statusLabel,
-        iterable $rows,
-        Procurement $procurement,
-    ): array {
-        $sorted = collect($rows)
-            ->sortBy(fn (ProcurementChecklist $row): int => (int) ($row->checklistItem?->sort_order ?? 999))
-            ->values();
-
-        $items = $sorted->map(function (ProcurementChecklist $row, int $index) use ($procurement): array {
-            return [
-                'id' => 'check-'.$row->id,
-                'order' => $index + 1,
-                'name' => $row->checklistItem?->name ?? 'Tahapan',
-                'is_required' => ! ($row->checklistItem?->is_optional ?? false),
-                'is_completed' => $row->is_completed,
-                'completed_at' => $row->completed_at?->toDateTimeString(),
-                'document_status' => $this->documentStatusFor($row, $procurement),
-            ];
-        })->all();
-
-        $mandatory = array_filter($items, fn (array $item): bool => $item['is_required']);
-        $completed = count(array_filter($mandatory, fn (array $item): bool => $item['is_completed']));
-        $total = count($mandatory);
-
-        return [
-            'key' => $key,
-            'label' => $label,
-            'state' => $state,
-            'status_label' => $statusLabel,
-            'completed_count' => $completed,
-            'total_count' => $total,
-            'items' => $items,
-        ];
-    }
-
-    /**
-     * Pure document status string for a checklist row (never exposes file names or URLs).
-     */
-    protected function documentStatusFor(ProcurementChecklist $row, Procurement $procurement): ?string
-    {
-        if ($row->needsOwnUpload()) {
-            return $row->files->isNotEmpty() ? 'Sudah diunggah' : 'Belum diunggah';
-        }
-
-        $docTypes = $row->checklistItem?->documentTypes ?? collect();
-
-        if ($docTypes->isEmpty()) {
-            return null;
-        }
-
-        $hasDraft = false;
-
-        foreach ($docTypes as $type) {
-            $document = $procurement->documents->firstWhere('document_type_id', $type->id);
-
-            if ($document === null) {
-                continue;
+            foreach ($uploads as $index => $upload) {
+                $files[] = [
+                    'id' => (int) $upload->id,
+                    'label' => $multiple ? "{$baseLabel} (".($index + 1).')' : $baseLabel,
+                    'download_url' => route('ul-monitoring.contract', [$procurement, $upload]),
+                ];
             }
-
-            if ($document->signedUploads->isNotEmpty()) {
-                return 'Tervalidasi';
-            }
-
-            $hasDraft = true;
         }
 
-        return $hasDraft ? 'Draft' : 'Belum dilengkapi';
-    }
-
-    protected function planningStageState(Procurement $procurement): string
-    {
-        if ($procurement->planning_approval_state === PlanningApprovalState::Disetujui) {
-            return 'done';
-        }
-
-        if ($procurement->proposal_state === ProposalState::Disetujui) {
-            return 'active';
-        }
-
-        return 'pending';
-    }
-
-    protected function executionStageState(Procurement $procurement): string
-    {
-        if ($procurement->finance_submitted_at !== null || $procurement->execution_approval_state === PlanningApprovalState::Disetujui) {
-            return 'done';
-        }
-
-        if ($procurement->planning_approval_state === PlanningApprovalState::Disetujui) {
-            return 'active';
-        }
-
-        return 'pending';
-    }
-
-    protected function handoverStageState(Procurement $procurement): string
-    {
-        if ($procurement->handover_approval_state === PlanningApprovalState::Disetujui) {
-            return 'done';
-        }
-
-        if ($procurement->finance_submitted_at !== null) {
-            return 'active';
-        }
-
-        return 'pending';
-    }
-
-    protected function paymentStageState(Procurement $procurement): string
-    {
-        if ($procurement->completed_at !== null || $procurement->payment_approval_state === PaymentApprovalState::Disetujui) {
-            return 'done';
-        }
-
-        if ($procurement->handover_approval_state === PlanningApprovalState::Disetujui) {
-            return 'active';
-        }
-
-        return 'pending';
-    }
-
-    protected function approvalLabel(?PlanningApprovalState $state): string
-    {
-        return match ($state) {
-            PlanningApprovalState::MenungguPersetujuan => 'Menunggu Persetujuan',
-            PlanningApprovalState::Ditolak => 'Dikembalikan / Revisi',
-            PlanningApprovalState::Disetujui => 'Disetujui',
-            default => 'Belum Diajukan',
-        };
-    }
-
-    protected function paymentApprovalLabel(?PaymentApprovalState $state, bool $completed): string
-    {
-        if ($completed || $state === PaymentApprovalState::Disetujui) {
-            return 'Lunas / Selesai';
-        }
-
-        return $state?->label() ?? 'Belum Diajukan';
+        return $files;
     }
 }

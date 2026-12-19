@@ -2,17 +2,20 @@
 
 namespace Tests\Feature;
 
-use App\Enums\ProcurementStage;
+use App\Enums\PlanningApprovalState;
+use App\Enums\StatusCategory;
+use App\Enums\SystemStatus;
 use App\Enums\UlGroup;
 use App\Enums\UserRole;
-use App\Models\ChecklistItem;
+use App\Models\ContractNumberFormat;
 use App\Models\DocumentType;
 use App\Models\Procurement;
-use App\Models\ProcurementChecklist;
+use App\Models\ProgressStatus;
 use App\Models\TargetUnit;
 use App\Models\User;
 use Database\Seeders\UlMonitorUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -29,46 +32,58 @@ class UlMonitoringTest extends TestCase
             ->assertRedirect(route('ul-monitoring.index'));
     }
 
-    public function test_pemantau_ul_sees_only_its_tagged_units_not_sibling_units_in_same_ul(): void
+    public function test_pemantau_ul_sees_only_its_tagged_units_with_minimal_fields(): void
     {
         $bauBauUnit = TargetUnit::factory()->create(['name' => 'PLTD Bau Bau']);
         $erekeUnit = TargetUnit::factory()->create(['name' => 'PLTD Ereke']);
         $kolakaUnit = TargetUnit::factory()->create(['name' => 'PLTD/G Kolaka']);
 
         $ownJob = Procurement::factory()->create(['target_unit_id' => $bauBauUnit->id, 'name' => 'Pekerjaan Bau Bau']);
-        $siblingJob = Procurement::factory()->create(['target_unit_id' => $erekeUnit->id, 'name' => 'Pekerjaan Ereke']);
-        $otherUlJob = Procurement::factory()->create(['target_unit_id' => $kolakaUnit->id, 'name' => 'Pekerjaan Kolaka']);
+        Procurement::factory()->create(['target_unit_id' => $erekeUnit->id, 'name' => 'Pekerjaan Ereke']);
+        Procurement::factory()->create(['target_unit_id' => $kolakaUnit->id, 'name' => 'Pekerjaan Kolaka']);
 
         $tlBauBau = User::factory()->pemantauUl(UlGroup::BauBau, [$bauBauUnit->id])->create();
 
-        $this->actingAs($tlBauBau)
+        $response = $this->actingAs($tlBauBau)
             ->get(route('ul-monitoring.index'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('ul-monitoring/index')
                 ->where('scopeLabel', 'PLTD Bau Bau')
+                ->where('summary.total', 1)
+                ->where('summary.contracted', 0)
                 ->has('procurements.data', 1)
                 ->where('procurements.data.0.id', $ownJob->id)
                 ->where('procurements.data.0.name', 'Pekerjaan Bau Bau')
+                ->where('procurements.data.0.is_contracted', false)
+                ->where('procurements.data.0.contract_files', [])
                 ->has('unitOptions', 1)
                 ->where('unitOptions.0.value', $bauBauUnit->id)
+                ->missing('procurements.data.0.stage')
+                ->missing('procurements.data.0.stage_label')
+                ->missing('procurements.data.0.progress_status')
+                ->missing('procurements.data.0.planner')
+                ->missing('procurements.data.0.executor')
+                ->missing('procurements.data.0.work_director')
+                ->missing('procurements.data.0.target_completion_date')
+                ->missing('procurements.data.0.checklist_percent')
                 ->missing('procurements.data.0.hpe_value')
-                ->missing('procurements.data.0.value_after_negotiation'));
+                ->missing('procurements.data.0.value_after_negotiation')
+                ->missing('procurements.data.0.partner_name'));
 
-        $this->actingAs($tlBauBau)
-            ->get(route('ul-monitoring.show', $ownJob))
-            ->assertOk();
+        $row = $response->viewData('page')['props']['procurements']['data'][0];
+        $this->assertEqualsCanonicalizing(
+            ['id', 'number', 'name', 'contract_format', 'target_units', 'is_contracted', 'contract_files'],
+            array_keys($row),
+        );
 
+        // Detail progress page is completely removed.
         $this->actingAs($tlBauBau)
-            ->get(route('ul-monitoring.show', $siblingJob))
-            ->assertForbidden();
-
-        $this->actingAs($tlBauBau)
-            ->get(route('ul-monitoring.show', $otherUlJob))
-            ->assertForbidden();
+            ->get("/pantau-ul/{$ownJob->id}")
+            ->assertNotFound();
     }
 
-    public function test_untagged_pemantau_ul_sees_zero_procurements_and_gets_403_on_detail(): void
+    public function test_untagged_pemantau_ul_sees_zero_procurements(): void
     {
         $bauBauUnit = TargetUnit::factory()->create(['name' => 'PLTD Bau Bau']);
         $job = Procurement::factory()->create(['target_unit_id' => $bauBauUnit->id, 'name' => 'Pekerjaan Bau Bau']);
@@ -81,23 +96,25 @@ class UlMonitoringTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('ul-monitoring/index')
                 ->where('scopeLabel', 'Belum ada unit ditandai')
+                ->where('summary.total', 0)
+                ->where('summary.contracted', 0)
                 ->has('procurements.data', 0)
                 ->has('unitOptions', 0));
 
         $this->actingAs($untaggedMonitor)
-            ->get(route('ul-monitoring.show', $job))
-            ->assertForbidden();
+            ->get("/pantau-ul/{$job->id}")
+            ->assertNotFound();
     }
 
-    public function test_manager_ul_can_review_all_units_in_its_ul_read_only_without_files_or_values(): void
+    public function test_manager_ul_reviews_all_units_in_its_ul_without_detail_or_progress(): void
     {
         $bauBauUnit = TargetUnit::factory()->create(['name' => 'PLTD Bau Bau']);
         $erekeUnit = TargetUnit::factory()->create(['name' => 'PLTD Ereke']);
         $kolakaUnit = TargetUnit::factory()->create(['name' => 'PLTD/G Kolaka']);
 
         $jobBauBau = Procurement::factory()->create(['target_unit_id' => $bauBauUnit->id, 'name' => 'Pekerjaan Bau Bau']);
-        $jobEreke = Procurement::factory()->create(['target_unit_id' => $erekeUnit->id, 'name' => 'Pekerjaan Ereke']);
-        $jobKolaka = Procurement::factory()->create(['target_unit_id' => $kolakaUnit->id, 'name' => 'Pekerjaan Kolaka']);
+        Procurement::factory()->create(['target_unit_id' => $erekeUnit->id, 'name' => 'Pekerjaan Ereke']);
+        Procurement::factory()->create(['target_unit_id' => $kolakaUnit->id, 'name' => 'Pekerjaan Kolaka']);
 
         $managerUl = User::factory()->managerUl(UlGroup::BauBau)->create();
 
@@ -113,23 +130,204 @@ class UlMonitoringTest extends TestCase
                 ->where('auth.permissions.ulMonitoring', true)
                 ->where('auth.permissions.cashCardOnly', true)
                 ->where('scopeLabel', UlGroup::BauBau->label())
+                ->where('summary.total', 2)
                 ->has('procurements.data', 2)
-                ->has('unitOptions', 2)
-                ->missing('procurements.data.0.hpe_value')
-                ->missing('procurements.data.0.value_after_negotiation'));
+                ->has('unitOptions', 2));
 
         $payload = json_encode($response->viewData('page')['props']);
         $this->assertStringNotContainsString('hpe_value', (string) $payload);
         $this->assertStringNotContainsString('value_after_negotiation', (string) $payload);
+        $this->assertStringNotContainsString('progress_status', (string) $payload);
+        $this->assertStringNotContainsString('checklist_percent', (string) $payload);
 
-        $this->actingAs($managerUl)->get(route('ul-monitoring.show', $jobBauBau))->assertOk();
-        $this->actingAs($managerUl)->get(route('ul-monitoring.show', $jobEreke))->assertOk();
-        $this->actingAs($managerUl)->get(route('ul-monitoring.show', $jobKolaka))->assertForbidden();
+        // Detail progress URL removed for Manager UL too.
+        $this->actingAs($managerUl)->get("/pantau-ul/{$jobBauBau->id}")->assertNotFound();
 
         // Still blocked from regular procurement routes and documents.
         $this->actingAs($managerUl)->get(route('procurements.index'))->assertForbidden();
         $this->actingAs($managerUl)->get(route('procurements.show', $jobBauBau))->assertForbidden();
         $this->actingAs($managerUl)->get(route('documents.index'))->assertForbidden();
+    }
+
+    public function test_contracted_status_filter_and_signed_contract_download_security(): void
+    {
+        Storage::fake('local');
+
+        $bauBauUnit = TargetUnit::factory()->create(['name' => 'PLTD Bau Bau']);
+        $erekeUnit = TargetUnit::factory()->create(['name' => 'PLTD Ereke']);
+        $spkType = DocumentType::factory()->create(['name' => 'SPK', 'code' => 'spk', 'family' => 'spk']);
+        $rksType = DocumentType::factory()->create(['name' => 'RKS', 'code' => 'rks', 'family' => 'rks']);
+
+        $cancelledStatus = ProgressStatus::factory()->create([
+            'name' => 'Batal',
+            'category' => StatusCategory::Batal,
+            'system_key' => SystemStatus::Batal->value,
+        ]);
+
+        $contractedJob = Procurement::factory()->create([
+            'target_unit_id' => $bauBauUnit->id,
+            'name' => 'Pekerjaan Terkontrak',
+            'execution_approval_state' => PlanningApprovalState::Disetujui,
+            'finance_submitted_at' => now(),
+        ]);
+        $inProgressJob = Procurement::factory()->create([
+            'target_unit_id' => $bauBauUnit->id,
+            'name' => 'Pekerjaan Berjalan',
+        ]);
+        $cancelledJob = Procurement::factory()->create([
+            'target_unit_id' => $bauBauUnit->id,
+            'name' => 'Pekerjaan Batal',
+            'execution_approval_state' => PlanningApprovalState::Disetujui,
+            'finance_submitted_at' => now(),
+            'progress_status_id' => $cancelledStatus->id,
+        ]);
+        $otherUnitJob = Procurement::factory()->create([
+            'target_unit_id' => $erekeUnit->id,
+            'name' => 'Pekerjaan Ereke Terkontrak',
+            'execution_approval_state' => PlanningApprovalState::Disetujui,
+            'finance_submitted_at' => now(),
+        ]);
+
+        $uploader = User::factory()->planner()->create();
+
+        // Signed SPK contract on contractedJob.
+        Storage::disk('local')->put('documents/signed/spk-final.pdf', '%PDF-1.4 contract content');
+        $spkDoc = $contractedJob->documents()->create([
+            'document_type_id' => $spkType->id,
+            'title' => 'SPK Final',
+            'file_name' => 'spk-final.pdf',
+            'template_version' => 1,
+            'rendered_body' => '<p>SPK</p>',
+            'generated_by' => $uploader->id,
+            'generated_at' => now(),
+        ]);
+        $spkUpload = $spkDoc->signedUploads()->create([
+            'path' => 'documents/signed/spk-final.pdf',
+            'file_name' => 'SPK-TTD.pdf',
+            'size' => 24,
+            'mime' => 'application/pdf',
+            'uploaded_by' => $uploader->id,
+        ]);
+
+        // Non-contract RKS file on contractedJob must NOT be exposed or downloadable.
+        Storage::disk('local')->put('documents/signed/rks-rahasia.pdf', '%PDF-1.4 rks content');
+        $rksDoc = $contractedJob->documents()->create([
+            'document_type_id' => $rksType->id,
+            'title' => 'RKS Rahasia',
+            'file_name' => 'rks-rahasia.pdf',
+            'template_version' => 1,
+            'rendered_body' => '<p>RKS</p>',
+            'generated_by' => $uploader->id,
+            'generated_at' => now(),
+        ]);
+        $rksUpload = $rksDoc->signedUploads()->create([
+            'path' => 'documents/signed/rks-rahasia.pdf',
+            'file_name' => 'RKS-RAHASIA.pdf',
+            'size' => 20,
+            'mime' => 'application/pdf',
+            'uploaded_by' => $uploader->id,
+        ]);
+
+        // Signed SPK on inProgressJob (not yet contracted -> download blocked).
+        Storage::disk('local')->put('documents/signed/spk-draft.pdf', '%PDF-1.4 draft spk');
+        $draftSpkDoc = $inProgressJob->documents()->create([
+            'document_type_id' => $spkType->id,
+            'title' => 'SPK Belum Disetujui',
+            'file_name' => 'spk-draft.pdf',
+            'template_version' => 1,
+            'rendered_body' => '<p>SPK</p>',
+            'generated_by' => $uploader->id,
+            'generated_at' => now(),
+        ]);
+        $draftSpkUpload = $draftSpkDoc->signedUploads()->create([
+            'path' => 'documents/signed/spk-draft.pdf',
+            'file_name' => 'SPK-DRAFT.pdf',
+            'size' => 20,
+            'mime' => 'application/pdf',
+            'uploaded_by' => $uploader->id,
+        ]);
+
+        // Signed SPK on other unit job (outside TL Bau Bau's tagged unit).
+        Storage::disk('local')->put('documents/signed/spk-ereke.pdf', '%PDF-1.4 ereke spk');
+        $erekeSpkDoc = $otherUnitJob->documents()->create([
+            'document_type_id' => $spkType->id,
+            'title' => 'SPK Ereke',
+            'file_name' => 'spk-ereke.pdf',
+            'template_version' => 1,
+            'rendered_body' => '<p>SPK</p>',
+            'generated_by' => $uploader->id,
+            'generated_at' => now(),
+        ]);
+        $erekeSpkUpload = $erekeSpkDoc->signedUploads()->create([
+            'path' => 'documents/signed/spk-ereke.pdf',
+            'file_name' => 'SPK-EREKE.pdf',
+            'size' => 20,
+            'mime' => 'application/pdf',
+            'uploaded_by' => $uploader->id,
+        ]);
+
+        $managerUl = User::factory()->managerUl(UlGroup::BauBau)->create();
+        $tlBauBau = User::factory()->pemantauUl(UlGroup::BauBau, [$bauBauUnit->id])->create();
+        $pengusulUl = User::factory()->pengusulUl($managerUl)->create();
+        $regularUser = User::factory()->role(UserRole::Pengusul)->create();
+
+        // Filter contracted=1 shows only the contracted job (excludes in-progress & cancelled).
+        $response = $this->actingAs($tlBauBau)
+            ->get(route('ul-monitoring.index', ['contracted' => '1']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('summary.total', 3)
+                ->where('summary.contracted', 1)
+                ->has('procurements.data', 1)
+                ->where('procurements.data.0.id', $contractedJob->id)
+                ->where('procurements.data.0.is_contracted', true)
+                ->has('procurements.data.0.contract_files', 1)
+                ->where('procurements.data.0.contract_files.0.id', $spkUpload->id));
+
+        $payload = json_encode($response->viewData('page')['props']);
+        $this->assertStringNotContainsString('RKS-RAHASIA.pdf', (string) $payload);
+        $this->assertStringNotContainsString('rks-rahasia.pdf', (string) $payload);
+
+        // Cancelled job is NOT marked contracted.
+        $this->assertFalse(
+            collect($this->actingAs($tlBauBau)->get(route('ul-monitoring.index'))->viewData('page')['props']['procurements']['data'])
+                ->firstWhere('id', $cancelledJob->id)['is_contracted'],
+        );
+
+        // Manager UL and tagged TL UL can download the signed contract PDF as attachment.
+        foreach ([$managerUl, $tlBauBau] as $viewer) {
+            $download = $this->actingAs($viewer)
+                ->get(route('ul-monitoring.contract', [$contractedJob, $spkUpload]))
+                ->assertOk();
+
+            $this->assertStringContainsString('attachment', (string) $download->headers->get('Content-Disposition'));
+        }
+
+        // Non-contract upload (RKS) returns 404.
+        $this->actingAs($managerUl)
+            ->get(route('ul-monitoring.contract', [$contractedJob, $rksUpload]))
+            ->assertNotFound();
+
+        // Uncontracted procurement returns 403.
+        $this->actingAs($managerUl)
+            ->get(route('ul-monitoring.contract', [$inProgressJob, $draftSpkUpload]))
+            ->assertForbidden();
+
+        // Outside tagged unit returns 403 for TL Bau Bau, but 200 for Manager UL Bau Bau.
+        $this->actingAs($tlBauBau)
+            ->get(route('ul-monitoring.contract', [$otherUnitJob, $erekeSpkUpload]))
+            ->assertForbidden();
+        $this->actingAs($managerUl)
+            ->get(route('ul-monitoring.contract', [$otherUnitJob, $erekeSpkUpload]))
+            ->assertOk();
+
+        // Pengusul UL and other roles are forbidden from downloading via /pantau-ul.
+        $this->actingAs($pengusulUl)
+            ->get(route('ul-monitoring.contract', [$contractedJob, $spkUpload]))
+            ->assertForbidden();
+        $this->actingAs($regularUser)
+            ->get(route('ul-monitoring.contract', [$contractedJob, $spkUpload]))
+            ->assertForbidden();
     }
 
     public function test_pengusul_ul_remains_blocked_from_ul_monitoring(): void
@@ -140,71 +338,7 @@ class UlMonitoringTest extends TestCase
         $pengusulUl = User::factory()->pengusulUl($managerUl)->create();
 
         $this->actingAs($pengusulUl)->get(route('ul-monitoring.index'))->assertForbidden();
-        $this->actingAs($pengusulUl)->get(route('ul-monitoring.show', $job))->assertForbidden();
-    }
-
-    public function test_pemantau_ul_detail_shows_stages_and_checklists_without_files(): void
-    {
-        $unit = TargetUnit::factory()->create(['name' => 'PLTD Poasia']);
-        $docType = DocumentType::factory()->create(['name' => 'RKS', 'code' => 'rks']);
-        $item = ChecklistItem::factory()->create([
-            'stage' => ProcurementStage::Perencanaan,
-            'name' => 'Penyusunan RKS',
-            'is_optional' => false,
-        ]);
-        $item->documentTypes()->attach($docType->id);
-
-        $job = Procurement::factory()->create([
-            'target_unit_id' => $unit->id,
-            'name' => 'Pengadaan Filter Poasia',
-        ]);
-
-        ProcurementChecklist::query()->create([
-            'procurement_id' => $job->id,
-            'checklist_item_id' => $item->id,
-            'stage' => ProcurementStage::Perencanaan,
-            'is_completed' => true,
-            'completed_at' => now(),
-        ]);
-
-        $monitor = User::factory()->pemantauUl(UlGroup::Poasia, [$unit->id])->create();
-        $uploader = User::factory()->planner()->create();
-
-        $document = $job->documents()->create([
-            'document_type_id' => $docType->id,
-            'title' => 'RKS Rahasia',
-            'file_name' => 'rahasia-internal.pdf',
-            'template_version' => 1,
-            'rendered_body' => '<p>Rahasia</p>',
-            'generated_by' => $uploader->id,
-            'generated_at' => now(),
-        ]);
-
-        $document->signedUploads()->create([
-            'path' => 'signed/rahasia-internal.pdf',
-            'file_name' => 'scan-ttd-rahasia.pdf',
-            'size' => 1024,
-            'mime' => 'application/pdf',
-            'uploaded_by' => $uploader->id,
-        ]);
-
-        $response = $this->actingAs($monitor)
-            ->get(route('ul-monitoring.show', $job))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('ul-monitoring/show')
-                ->where('procurement.id', $job->id)
-                ->has('stages', 5)
-                ->where('stages.1.key', 'perencanaan')
-                ->where('stages.1.items.0.name', 'Penyusunan RKS')
-                ->where('stages.1.items.0.is_completed', true)
-                ->where('stages.1.items.0.document_status', 'Tervalidasi'));
-
-        $payload = json_encode($response->viewData('page')['props']);
-        $this->assertStringNotContainsString('rahasia-internal.pdf', (string) $payload);
-        $this->assertStringNotContainsString('scan-ttd-rahasia.pdf', (string) $payload);
-        $this->assertStringNotContainsString('preview_url', (string) $payload);
-        $this->assertStringNotContainsString('hpe_value', (string) $payload);
+        $this->actingAs($pengusulUl)->get("/pantau-ul/{$job->id}")->assertNotFound();
     }
 
     public function test_pemantau_ul_is_blocked_from_procurements_files_and_other_modules(): void
@@ -361,5 +495,37 @@ class UlMonitoringTest extends TestCase
             ->assertSessionHasNoErrors();
 
         $this->assertSame([$lanipa->id], $created->fresh()->monitoredTargetUnitIds());
+    }
+
+    public function test_ul_monitoring_list_filters_by_contract_format_and_excludes_amd_and_do(): void
+    {
+        $bauBauUnit = TargetUnit::factory()->create(['name' => 'PLTD Bau Bau']);
+        $spk = ContractNumberFormat::factory()->create(['code' => 'SPK']);
+        $sppl = ContractNumberFormat::factory()->create(['code' => 'SPPL']);
+        $pj = ContractNumberFormat::factory()->create(['code' => 'PJ']);
+        ContractNumberFormat::factory()->create(['code' => 'Amd', 'for_amendment' => true]);
+        ContractNumberFormat::factory()->create(['code' => 'DO', 'for_delivery_order' => true]);
+
+        $spkJob = Procurement::factory()->create(['target_unit_id' => $bauBauUnit->id, 'contract_number_format_id' => $spk->id]);
+        Procurement::factory()->create(['target_unit_id' => $bauBauUnit->id, 'contract_number_format_id' => $sppl->id]);
+        Procurement::factory()->create(['target_unit_id' => $bauBauUnit->id, 'contract_number_format_id' => $pj->id]);
+
+        $managerUl = User::factory()->managerUl(UlGroup::BauBau)->create();
+
+        $this->actingAs($managerUl)
+            ->get(route('ul-monitoring.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.contract_number_format_id', null)
+                ->where('contractFormats', fn ($formats) => collect($formats)->pluck('label')->sort()->values()->all() === ['PJ', 'SPK', 'SPPL'])
+                ->has('procurements.data', 3));
+
+        $this->actingAs($managerUl)
+            ->get(route('ul-monitoring.index', ['contract_number_format_id' => $spk->id]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.contract_number_format_id', $spk->id)
+                ->has('procurements.data', 1)
+                ->where('procurements.data.0.id', $spkJob->id));
     }
 }

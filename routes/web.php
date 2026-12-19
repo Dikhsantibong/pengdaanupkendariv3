@@ -20,7 +20,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::get('pantau-ul', [UlMonitoringController::class, 'index'])->name('ul-monitoring.index');
-    Route::get('pantau-ul/{procurement}', [UlMonitoringController::class, 'show'])->name('ul-monitoring.show');
+    Route::get('pantau-ul/{procurement}/kontrak/{upload}', [UlMonitoringController::class, 'downloadContract'])->name('ul-monitoring.contract');
 
     // The administrator's "Pindah Akun": every check lives in the controller
     // and App\Support\Impersonation, the switch itself is throttled.
