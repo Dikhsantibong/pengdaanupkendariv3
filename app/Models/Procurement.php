@@ -944,15 +944,14 @@ class Procurement extends Model
     }
 
     /**
-     * Limit the query to procurements targeting at least one plant in the given UL.
+     * Limit the query to procurements targeting at least one of the given unit IDs.
      *
      * @param  Builder<static>  $query
+     * @param  list<int>  $unitIds
      * @return Builder<static>
      */
-    public function scopeForUlGroup(Builder $query, UlGroup $group): Builder
+    public function scopeForTargetUnitIds(Builder $query, array $unitIds): Builder
     {
-        $unitIds = $group->targetUnitIds();
-
         if ($unitIds === []) {
             return $query->whereRaw('1 = 0');
         }
@@ -961,6 +960,17 @@ class Procurement extends Model
             $inner->whereIn('procurements.target_unit_id', $unitIds)
                 ->orWhereHas('targetUnits', fn (Builder $unitQuery) => $unitQuery->whereIn('target_units.id', $unitIds));
         });
+    }
+
+    /**
+     * Limit the query to procurements targeting at least one plant in the given UL.
+     *
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeForUlGroup(Builder $query, UlGroup $group): Builder
+    {
+        return $this->scopeForTargetUnitIds($query, $group->targetUnitIds());
     }
 
     /**

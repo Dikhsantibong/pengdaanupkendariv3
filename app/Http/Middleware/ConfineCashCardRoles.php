@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Enums\UserRole;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -55,6 +56,10 @@ class ConfineCashCardRoles
 
         if ($name === 'dashboard') {
             return redirect()->route('cash-cards.index');
+        }
+
+        if ($user->role === UserRole::ManagerUl && Str::is('ul-monitoring.*', $name)) {
+            return $next($request);
         }
 
         abort_unless(Str::is(self::OPEN, $name), 403);

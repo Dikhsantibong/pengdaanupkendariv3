@@ -47,6 +47,8 @@ export type AuthPermissions = {
     cashCardOnly?: boolean;
     /** Pemantau UL: read-only UL monitoring is all they get. */
     ulMonitorOnly?: boolean;
+    /** Opens the read-only Daftar Pengadaan UL monitoring pages (Manager UL & Pemantau UL). */
+    ulMonitoring?: boolean;
     /** Which menus are visible, as set on the Hak Akses screen. */
     menus: {
         proposals: boolean;

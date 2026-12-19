@@ -91,10 +91,28 @@ export function AppSidebar() {
         matchNested: true,
     };
 
-    // The Manager UL and the pengusul UL work on cash cards only;
-    // Pemantau UL only watches procurement stage and checklist progress of its UL.
+    const managerUlProcurementItem = {
+        title: 'Daftar Pengadaan',
+        href: ulMonitoring.index(),
+        icon: ClipboardList,
+        matchNested: true,
+    };
+
+    // The Manager UL works on cash cards and reviews its UL's procurement list;
+    // the pengusul UL works on cash cards only;
+    // Pemantau UL only watches procurement stage and checklist progress of its tagged unit(s).
     const groups: NavGroup[] = permissions.cashCardOnly
-        ? [{ title: 'Cash Card', items: [cashCardItem] }]
+        ? [
+              {
+                  title: 'Menu Utama',
+                  items: [
+                      cashCardItem,
+                      ...(permissions.ulMonitoring
+                          ? [managerUlProcurementItem]
+                          : []),
+                  ],
+              },
+          ]
         : permissions.ulMonitorOnly
           ? [{ title: 'Pemantauan UL', items: [ulMonitorItem] }]
           : buildGroups();

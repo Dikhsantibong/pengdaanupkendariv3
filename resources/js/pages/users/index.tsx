@@ -17,6 +17,7 @@ import { EmptyState } from '@/components/empty-state';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -67,6 +68,10 @@ type ManagedUser = {
     ul_group: string | null;
     /** The UL whose cash cards the account works on. */
     ul_group_label: string | null;
+    /** Target unit IDs tagged to a Pemantau UL account. */
+    monitored_unit_ids: number[];
+    /** Target unit names tagged to a Pemantau UL account. */
+    monitored_unit_names: string[];
     /** Where the account sits: direksi, tl, staf or lainnya. */
     level: string;
     team_size: number;
@@ -83,6 +88,7 @@ type UserFormValues = {
     work_director_id: string;
     team_leader_id: string;
     ul_group: string;
+    target_unit_ids: number[];
     is_active: boolean;
     password: string;
     password_confirmation: string;
@@ -114,6 +120,7 @@ export default function UserIndex({
     divisions,
     teamLeaders,
     ulGroups = [],
+    targetUnits = [],
 }: {
     users: ManagedUser[];
     filters: UserFilters;
@@ -122,6 +129,11 @@ export default function UserIndex({
     divisions: Array<{ value: number; label: string }>;
     teamLeaders: Array<{ value: number; label: string }>;
     ulGroups?: Array<{ value: string; label: string; units: string[] }>;
+    targetUnits?: Array<{
+        value: number;
+        label: string;
+        ul_group: string | null;
+    }>;
 }) {
     const levelLabel = (level: string) =>
         levels.find((option) => option.value === level)?.label ?? level;
@@ -138,6 +150,7 @@ export default function UserIndex({
         work_director_id: NO_DIVISION,
         team_leader_id: NO_DIVISION,
         ul_group: '',
+        target_unit_ids: [],
         is_active: true,
         password: '',
         password_confirmation: '',
@@ -224,6 +237,7 @@ export default function UserIndex({
                     ? NO_DIVISION
                     : String(user.team_leader_id),
             ul_group: user.ul_group ?? '',
+            target_unit_ids: user.monitored_unit_ids ?? [],
             is_active: user.is_active,
             password: '',
             password_confirmation: '',
@@ -253,6 +267,8 @@ export default function UserIndex({
                     ? null
                     : Number(data.team_leader_id),
             ul_group: data.ul_group === '' ? null : data.ul_group,
+            target_unit_ids:
+                data.role === 'pemantau_ul' ? data.target_unit_ids : [],
         }));
 
         if (editing === null) {
@@ -523,18 +539,50 @@ export default function UserIndex({
                                             </span>
                                         </TableCell>
                                         <TableCell>
-                                            {user.work_director ?? '—'}
-                                            {user.team_leader ? (
-                                                <span className="block text-xs text-muted-foreground">
-                                                    TL: {user.team_leader}
-                                                </span>
-                                            ) : (
-                                                user.level === 'staf' && (
-                                                    <span className="mt-0.5 flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
-                                                        <AlertTriangle className="size-3" />
-                                                        Belum ada TL
+                                            {user.role === 'pemantau_ul' ? (
+                                                <>
+                                                    <span className="font-medium text-foreground">
+                                                        {user.ul_group_label ??
+                                                            '—'}
                                                     </span>
-                                                )
+                                                    <span className="block max-w-xs text-xs text-muted-foreground">
+                                                        {user
+                                                            .monitored_unit_names
+                                                            .length > 0
+                                                            ? user.monitored_unit_names.join(
+                                                                  ', ',
+                                                              )
+                                                            : 'Belum ada unit ditandai'}
+                                                    </span>
+                                                </>
+                                            ) : user.role === 'manager_ul' ? (
+                                                <>
+                                                    <span className="font-medium text-foreground">
+                                                        {user.ul_group_label ??
+                                                            '—'}
+                                                    </span>
+                                                    <span className="block text-xs text-muted-foreground">
+                                                        Seluruh unit cakupan
+                                                    </span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    {user.work_director ?? '—'}
+                                                    {user.team_leader ? (
+                                                        <span className="block text-xs text-muted-foreground">
+                                                            TL:{' '}
+                                                            {user.team_leader}
+                                                        </span>
+                                                    ) : (
+                                                        user.level ===
+                                                            'staf' && (
+                                                            <span className="mt-0.5 flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+                                                                <AlertTriangle className="size-3" />
+                                                                Belum ada TL
+                                                            </span>
+                                                        )
+                                                    )}
+                                                </>
                                             )}
                                         </TableCell>
                                         <TableCell className="tabular text-xs text-muted-foreground">
@@ -609,7 +657,7 @@ export default function UserIndex({
             </div>
 
             <Dialog open={open} onOpenChange={setOpen}>
-                <DialogContent className="sm:max-w-lg">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
                     <DialogHeader>
                         <DialogTitle>
                             {editing === null
@@ -828,7 +876,7 @@ export default function UserIndex({
                                 </Select>
                                 <p className="text-xs text-muted-foreground">
                                     {form.data.role === 'pemantau_ul'
-                                        ? 'Akun hanya dapat memantau progres pengadaan pada unit pembangkit di bawah UL ini tanpa akses berkas.'
+                                        ? 'UL induk akun ini. Pilih secara spesifik unit pembangkit yang boleh dipantau di bawah.'
                                         : (ulGroups
                                               .find(
                                                   (group) =>
@@ -839,6 +887,121 @@ export default function UserIndex({
                                           'Unit pilihan cash card mengikuti UL ini.')}
                                 </p>
                                 <InputError message={form.errors.ul_group} />
+                            </div>
+                        )}
+
+                        {form.data.role === 'pemantau_ul' && (
+                            <div className="grid gap-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <Label>
+                                        Unit Pembangkit yang Dipantau (
+                                        {form.data.target_unit_ids.length})
+                                    </Label>
+                                    <div className="flex items-center gap-2">
+                                        {form.data.ul_group !== '' && (
+                                            <button
+                                                type="button"
+                                                className="text-xs font-medium text-primary hover:underline"
+                                                onClick={() => {
+                                                    const ids = targetUnits
+                                                        .filter(
+                                                            (unit) =>
+                                                                unit.ul_group ===
+                                                                form.data
+                                                                    .ul_group,
+                                                        )
+                                                        .map(
+                                                            (unit) =>
+                                                                unit.value,
+                                                        );
+
+                                                    form.setData(
+                                                        'target_unit_ids',
+                                                        ids,
+                                                    );
+                                                }}
+                                            >
+                                                Pilih semua unit UL ini
+                                            </button>
+                                        )}
+                                        {form.data.target_unit_ids.length >
+                                            0 && (
+                                            <button
+                                                type="button"
+                                                className="text-xs text-muted-foreground hover:text-foreground hover:underline"
+                                                onClick={() =>
+                                                    form.setData(
+                                                        'target_unit_ids',
+                                                        [],
+                                                    )
+                                                }
+                                            >
+                                                Kosongkan
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="grid max-h-48 grid-cols-1 gap-1.5 overflow-y-auto rounded-md border border-border p-3 sm:grid-cols-2">
+                                    {targetUnits.map((unit) => {
+                                        const checked =
+                                            form.data.target_unit_ids.includes(
+                                                unit.value,
+                                            );
+                                        const inSelectedUl =
+                                            form.data.ul_group !== '' &&
+                                            unit.ul_group ===
+                                                form.data.ul_group;
+
+                                        return (
+                                            <label
+                                                key={unit.value}
+                                                className={cn(
+                                                    'flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-xs transition-colors hover:bg-muted',
+                                                    checked &&
+                                                        'bg-primary/5 font-medium text-foreground',
+                                                    !inSelectedUl &&
+                                                        form.data.ul_group !==
+                                                            '' &&
+                                                        'text-muted-foreground',
+                                                )}
+                                            >
+                                                <Checkbox
+                                                    checked={checked}
+                                                    onCheckedChange={(next) => {
+                                                        const current =
+                                                            form.data
+                                                                .target_unit_ids;
+                                                        const updated =
+                                                            next === true
+                                                                ? Array.from(
+                                                                      new Set([
+                                                                          ...current,
+                                                                          unit.value,
+                                                                      ]),
+                                                                  )
+                                                                : current.filter(
+                                                                      (id) =>
+                                                                          id !==
+                                                                          unit.value,
+                                                                  );
+
+                                                        form.setData(
+                                                            'target_unit_ids',
+                                                            updated,
+                                                        );
+                                                    }}
+                                                />
+                                                <span className="truncate">
+                                                    {unit.label}
+                                                </span>
+                                            </label>
+                                        );
+                                    })}
+                                </div>
+                                <InputError
+                                    message={form.errors.target_unit_ids}
+                                />
                             </div>
                         )}
 

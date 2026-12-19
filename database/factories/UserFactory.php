@@ -84,13 +84,23 @@ class UserFactory extends Factory
 
     /**
      * Indicate that the user monitors procurements for the given UL without file access.
+     *
+     * @param  list<int>  $targetUnitIds
      */
-    public function pemantauUl(UlGroup $group): static
+    public function pemantauUl(UlGroup $group, array $targetUnitIds = []): static
     {
-        return $this->state(fn (array $attributes) => [
+        $factory = $this->state(fn (array $attributes) => [
             'role' => UserRole::PemantauUl,
             'ul_group' => $group,
         ]);
+
+        if ($targetUnitIds === []) {
+            return $factory;
+        }
+
+        return $factory->afterCreating(function (User $user) use ($targetUnitIds): void {
+            $user->monitoredTargetUnits()->sync($targetUnitIds);
+        });
     }
 
     /**

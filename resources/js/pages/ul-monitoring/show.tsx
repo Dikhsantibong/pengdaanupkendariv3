@@ -78,12 +78,13 @@ function documentStatusBadgeClass(status: string): string {
 }
 
 export default function UlMonitoringShow({
-    ulGroup,
+    scopeLabel,
     procurement,
     stages,
     statusHistory,
 }: {
     ulGroup: { value: string; label: string } | null;
+    scopeLabel: string;
     procurement: ProcurementSummary;
     stages: StagePayload[];
     statusHistory: StatusHistoryItem[];
@@ -108,7 +109,7 @@ export default function UlMonitoringShow({
                 </div>
 
                 <PageHeader
-                    eyebrow={`${procurement.number}${ulGroup ? ` · ${ulGroup.label}` : ''}`}
+                    eyebrow={`${procurement.number}${scopeLabel ? ` · ${scopeLabel}` : ''}`}
                     title={procurement.name}
                     description={`Tahap saat ini: ${procurement.stage_label}`}
                     actions={

@@ -13,8 +13,10 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -47,6 +49,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property int|null $team_leader_id
  * @property-read WorkDirector|null $workDirector
  * @property-read User|null $teamLeader
+ * @property-read Collection<int, TargetUnit> $monitoredTargetUnits
  */
 #[Fillable(['name', 'nid', 'email', 'password', 'role', 'position', 'work_director_id', 'team_leader_id', 'ul_group', 'is_active'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
@@ -191,6 +194,46 @@ class User extends Authenticatable implements PasskeyUser
     public function divisionId(): ?int
     {
         return $this->work_director_id ?? $this->teamLeader?->work_director_id;
+    }
+
+    /**
+     * The target units (pembangkit) tagged to a Pemantau UL account.
+     *
+     * @return BelongsToMany<TargetUnit, $this>
+     */
+    public function monitoredTargetUnits(): BelongsToMany
+    {
+        return $this->belongsToMany(TargetUnit::class, 'target_unit_user')
+            ->withTrashed()
+            ->withTimestamps()
+            ->orderBy('sort_order')
+            ->orderBy('name');
+    }
+
+    /**
+     * Target unit IDs this user is allowed to monitor on `/pantau-ul`.
+     *
+     * Manager UL reviews every plant under their UL group. Pemantau UL
+     * (TL/Admin UL) only sees the exact plants tagged via `target_unit_user`
+     * (fail-closed if none are tagged).
+     *
+     * @return list<int>
+     */
+    public function monitoredTargetUnitIds(): array
+    {
+        if ($this->role === UserRole::ManagerUl) {
+            return $this->ul_group?->targetUnitIds() ?? [];
+        }
+
+        if ($this->role === UserRole::PemantauUl) {
+            return $this->monitoredTargetUnits()
+                ->pluck('target_units.id')
+                ->map(fn (mixed $id): int => (int) $id)
+                ->values()
+                ->all();
+        }
+
+        return [];
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Enums\Permission;
+use App\Enums\UserRole;
 use App\Models\CashCard;
 use App\Models\Procurement;
 use App\Support\Impersonation;
@@ -68,6 +69,7 @@ class HandleInertiaRequests extends Middleware
                     'cashCards' => $user !== null && Gate::forUser($user)->allows('viewAny', CashCard::class),
                     'cashCardOnly' => $user !== null && $user->role->isCashCardOnly(),
                     'ulMonitorOnly' => $user !== null && $user->role->isUlMonitorOnly(),
+                    'ulMonitoring' => $user !== null && ($user->role === UserRole::ManagerUl || $user->role->isUlMonitorOnly()),
                     // Which menus to show, keyed by the right's name.
                     'menus' => collect(Permission::cases())
                         ->filter(fn (Permission $permission): bool => str_starts_with($permission->value, 'menu.'))

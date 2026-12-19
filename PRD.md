@@ -3675,3 +3675,11 @@ DO dan amandemen kini berjalan dengan alur yang **sama**:
 - Rute publik bertanda tangan `vendor-assessments.download-yearly-certificates`; renderer sertifikat dipecah menjadi `certificateContent()` agar sertifikat tunggal dan gabungan memakai tampilan yang sama (`certificatesPdf()`).
 - **Test:** `VendorAssessmentTest::test_every_certificate_of_a_year_is_shared_as_one_signed_pdf` dan `test_the_yearly_certificates_render_one_page_each` (baru); seluruh test penilaian penyedia tetap lulus.
 - **Pilihan lengkap/semua:** panel kini memberi pilihan *Semua penilaian* atau *Hanya yang lengkap*; tautan kedua memakai `?lengkap=1`. Test baru `test_the_yearly_certificates_can_be_limited_to_the_complete_ones`.
+
+### Daftar Pengadaan Review Manager UL & Pembatasan Unit Spesifik TL UL (19 Desember 2026)
+
+- **Manager UL (`manager_ul`):** kini mendapat menu **Daftar Pengadaan** (`/pantau-ul`) di samping **Cash Card** untuk meninjau seluruh pengadaan pada unit pembangkit di bawah UL-nya secara *read-only*. Halaman hanya menampilkan tahap proses, identitas utama, dan status kelengkapan checklist (tanpa berkas, tautan unduh/pratinjau, maupun nilai finansial HPE/nego). Dashboard Manager UL tetap mengarah ke Cash Card, dan akun Pengusul Cash Card (`pengusul_ul`) tetap diblokir dari `/pantau-ul`.
+- **TL / Admin UL (`pemantau_ul`):** cakupan akses kini dibatasi per unit pembangkit yang ditandai secara spesifik melalui tabel pivot `target_unit_user` (mis. TL Operasi PLTD Bau Bau hanya melihat PLTD Bau Bau; Admin UL ditandai seluruh unit UL-nya). Akun tanpa unit yang ditandai bersifat *fail-closed* (0 data pada daftar dan HTTP 403 pada detail).
+- **Manajemen Pengguna:** Administrator wajib memilih minimal satu unit pembangkit yang dipantau saat membuat atau mengubah akun `pemantau_ul` dengan tombol cepat *Pilih semua unit UL ini* dan *Kosongkan*. Kolom *Bidang* menampilkan daftar unit yang ditandai untuk `pemantau_ul` dan keterangan *Seluruh unit cakupan* untuk `manager_ul`.
+- **Seeder & Migrasi:** `2026_12_19_061518_create_target_unit_user_table` membuat tabel pivot dan memanggil `UlMonitorUserSeeder::syncMonitoredUnits()` untuk menandai seluruh 41 akun `pemantau_ul` eksisting tanpa menimpa pengaturan manual berikutnya.
+- **Test:** `UlMonitoringTest`, `CashCardTest`, `UserManagementTest`.

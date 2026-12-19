@@ -97,6 +97,7 @@ const STAGE_BADGE_CLASSES: Record<string, string> = {
 
 export default function UlMonitoringIndex({
     ulGroup,
+    scopeLabel,
     stageCounts,
     procurements,
     filters,
@@ -105,6 +106,7 @@ export default function UlMonitoringIndex({
     stageOptions,
 }: {
     ulGroup: UlGroupInfo | null;
+    scopeLabel: string;
     stageCounts: StageCounts;
     procurements: Paginated<ProcurementMonitorRow>;
     filters: Filters;
@@ -183,12 +185,15 @@ export default function UlMonitoringIndex({
         filters.stage !== null ||
         filters.target_unit_id !== null;
 
+    const pageTitle = ulGroup ? `Pengadaan ${scopeLabel}` : 'Daftar Pengadaan';
+    const unitListText = unitOptions.map((option) => option.label).join(', ');
+
     return (
         <>
             <Head
                 title={
                     ulGroup
-                        ? `Pantau Pengadaan ${ulGroup.label}`
+                        ? `Daftar Pengadaan ${scopeLabel}`
                         : 'Pantau Pengadaan UL'
                 }
             />
@@ -196,15 +201,13 @@ export default function UlMonitoringIndex({
             <div className="flex flex-col gap-5 p-4 md:p-6">
                 <PageHeader
                     eyebrow="SIM-SCM UP Kendari · Pantau Pengadaan UL"
-                    title={
-                        ulGroup
-                            ? `Pengadaan ${ulGroup.label}`
-                            : 'Pantau Pengadaan Seluruh UL'
-                    }
+                    title={pageTitle}
                     description={
-                        ulGroup && ulGroup.units.length > 0
-                            ? `Unit: ${ulGroup.units.join(', ')}`
-                            : 'Progres tahapan dan status kelengkapan checklist dokumen tanpa akses berkas.'
+                        unitOptions.length > 0
+                            ? `Unit cakupan: ${unitListText}. Hanya menampilkan tahap, identitas utama, dan status kelengkapan checklist.`
+                            : scopeLabel === 'Belum ada unit ditandai'
+                              ? 'Akun ini belum memiliki unit pembangkit yang ditandai. Hubungi Administrator.'
+                              : 'Progres tahapan dan status kelengkapan checklist dokumen tanpa akses berkas.'
                     }
                     actions={
                         <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary/70 px-3 py-1.5 text-xs font-medium text-secondary-foreground">

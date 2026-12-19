@@ -9,6 +9,7 @@ use App\Enums\ProcurementStage;
 use App\Enums\ProposalState;
 use App\Enums\StatusCategory;
 use App\Enums\UlGroup;
+use App\Enums\UserRole;
 use App\Models\DocumentType;
 use App\Models\Procurement;
 use App\Models\ProcurementChecklist;
@@ -33,9 +34,13 @@ class UlMonitoringController extends Controller
      */
     public function index(Request $request): Response
     {
-        $group = $this->resolveUlGroup($request);
+        $access = $this->resolveAccess($request);
+        $group = $access['group'];
+        $unitIds = $access['unitIds'];
+        $scopeLabel = $access['scopeLabel'];
+
         $base = fn (): Builder => Procurement::query()
-            ->when($group !== null, fn (Builder $query) => $query->forUlGroup($group));
+            ->when($unitIds !== null, fn (Builder $query) => $query->forTargetUnitIds($unitIds));
 
         $stageCounts = DashboardStage::counts($base());
         $stageCounts['total'] = array_sum($stageCounts);
@@ -45,7 +50,7 @@ class UlMonitoringController extends Controller
         $allowedStages = array_keys(DashboardStage::LABELS);
         $stage = $stageFilter !== null && in_array($stageFilter, $allowedStages, true) ? $stageFilter : null;
 
-        $unitOptions = $this->unitOptionsFor($group);
+        $unitOptions = $this->unitOptionsForIds($unitIds);
         $allowedUnitIds = array_column($unitOptions, 'value');
         $requestedUnitId = $request->integer('target_unit_id') ?: null;
         $targetUnitId = $requestedUnitId !== null && in_array($requestedUnitId, $allowedUnitIds, true) ? $requestedUnitId : null;
@@ -107,6 +112,7 @@ class UlMonitoringController extends Controller
                 'label' => $group->label(),
                 'units' => array_column($unitOptions, 'label'),
             ],
+            'scopeLabel' => $scopeLabel,
             'stageCounts' => $stageCounts,
             'procurements' => $procurements,
             'filters' => [
@@ -130,11 +136,14 @@ class UlMonitoringController extends Controller
      */
     public function show(Request $request, Procurement $procurement): Response
     {
-        $group = $this->resolveUlGroup($request);
+        $access = $this->resolveAccess($request);
+        $group = $access['group'];
+        $unitIds = $access['unitIds'];
+        $scopeLabel = $access['scopeLabel'];
 
-        if ($group !== null) {
+        if ($unitIds !== null) {
             abort_unless(
-                Procurement::query()->forUlGroup($group)->whereKey($procurement->id)->exists(),
+                Procurement::query()->forTargetUnitIds($unitIds)->whereKey($procurement->id)->exists(),
                 403,
             );
         }
@@ -201,6 +210,7 @@ class UlMonitoringController extends Controller
                 'value' => $group->value,
                 'label' => $group->label(),
             ],
+            'scopeLabel' => $scopeLabel,
             'procurement' => [
                 'id' => $procurement->id,
                 'number' => $procurement->number,
@@ -235,45 +245,86 @@ class UlMonitoringController extends Controller
     }
 
     /**
-     * Resolve the UL group the current request is confined to.
+     * Resolve the UL group, allowed target unit IDs, and display scope label
+     * for the current request.
+     *
+     * @return array{group: ?UlGroup, unitIds: ?list<int>, scopeLabel: string}
      */
-    protected function resolveUlGroup(Request $request): ?UlGroup
+    protected function resolveAccess(Request $request): array
     {
         /** @var User $user */
         $user = $request->user();
 
         if ($user->role->isUlMonitorOnly()) {
+            $unitIds = $user->monitoredTargetUnitIds();
+            $unitNames = $unitIds === []
+                ? []
+                : TargetUnit::withTrashed()
+                    ->whereIn('id', $unitIds)
+                    ->orderBy('sort_order')
+                    ->orderBy('name')
+                    ->pluck('name')
+                    ->all();
+
+            $ulUnitIds = $user->ul_group?->targetUnitIds() ?? [];
+            $coversAllUl = $user->ul_group !== null
+                && $ulUnitIds !== []
+                && array_diff($ulUnitIds, $unitIds) === [];
+
+            $scopeLabel = match (true) {
+                $unitIds === [] => 'Belum ada unit ditandai',
+                $coversAllUl => $user->ul_group->label(),
+                count($unitNames) <= 2 => implode(', ', $unitNames),
+                default => count($unitNames).' unit ditandai',
+            };
+
+            return [
+                'group' => $user->ul_group,
+                'unitIds' => $unitIds,
+                'scopeLabel' => $scopeLabel,
+            ];
+        }
+
+        if ($user->role === UserRole::ManagerUl) {
             abort_if($user->ul_group === null, 403);
 
-            return $user->ul_group;
+            return [
+                'group' => $user->ul_group,
+                'unitIds' => $user->ul_group->targetUnitIds(),
+                'scopeLabel' => $user->ul_group->label(),
+            ];
         }
 
         if ($user->isAdministrator()) {
             $requested = $request->string('ul_group')->value();
+            $group = $requested !== '' ? UlGroup::tryFrom($requested) : null;
 
-            return $requested !== '' ? UlGroup::tryFrom($requested) : null;
+            return [
+                'group' => $group,
+                'unitIds' => $group?->targetUnitIds(),
+                'scopeLabel' => $group?->label() ?? 'Semua UL',
+            ];
         }
 
         abort(403);
     }
 
     /**
-     * Plant options inside the resolved UL group.
+     * Plant options inside the resolved target unit ID scope.
      *
+     * @param  list<int>|null  $unitIds
      * @return list<array{value: int, label: string}>
      */
-    protected function unitOptionsFor(?UlGroup $group): array
+    protected function unitOptionsForIds(?array $unitIds): array
     {
+        if ($unitIds === []) {
+            return [];
+        }
+
         $query = TargetUnit::query()->orderBy('sort_order')->orderBy('name');
 
-        if ($group !== null) {
-            $ids = $group->targetUnitIds();
-
-            if ($ids === []) {
-                return [];
-            }
-
-            $query->whereIn('id', $ids);
+        if ($unitIds !== null) {
+            $query->whereIn('id', $unitIds);
         }
 
         return $query->get(['id', 'name'])

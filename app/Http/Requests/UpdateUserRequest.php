@@ -62,6 +62,17 @@ class UpdateUserRequest extends FormRequest
                 'required',
                 Rule::enum(UlGroup::class),
             ],
+            'target_unit_ids' => [
+                Rule::excludeIf(fn (): bool => $this->input('role') !== UserRole::PemantauUl->value),
+                'required',
+                'array',
+                'min:1',
+            ],
+            'target_unit_ids.*' => [
+                Rule::excludeIf(fn (): bool => $this->input('role') !== UserRole::PemantauUl->value),
+                'integer',
+                Rule::exists('target_units', 'id')->whereNull('deleted_at'),
+            ],
             'is_active' => ['required', 'boolean'],
             'password' => ['nullable', 'string', Password::default(), 'confirmed'],
         ];
@@ -83,6 +94,8 @@ class UpdateUserRequest extends FormRequest
             'work_director_id' => 'bidang',
             'team_leader_id' => 'TL / atasan langsung',
             'ul_group' => 'UL',
+            'target_unit_ids' => 'unit pembangkit yang dipantau',
+            'target_unit_ids.*' => 'unit pembangkit yang dipantau',
             'is_active' => 'status aktif',
             'password' => 'kata sandi',
         ];

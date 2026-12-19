@@ -6,6 +6,7 @@ use App\Enums\UlGroup;
 use App\Enums\UserRole;
 use App\Http\Requests\StoreUserRequest;
 use App\Http\Requests\UpdateUserRequest;
+use App\Models\TargetUnit;
 use App\Models\User;
 use App\Models\WorkDirector;
 use Illuminate\Database\Eloquent\Builder;
@@ -48,7 +49,7 @@ class UserController extends Controller
 
         return Inertia::render('users/index', [
             'users' => User::query()
-                ->with(['workDirector', 'teamLeader'])
+                ->with(['workDirector', 'teamLeader', 'monitoredTargetUnits:id,name'])
                 ->withCount(['plannedProcurements', 'executedProcurements', 'teamMembers'])
                 ->when($filters['search'], function (Builder $query, string $search): void {
                     $query->where(function (Builder $inner) use ($search): void {
@@ -84,6 +85,8 @@ class UserController extends Controller
                     'team_leader' => $user->teamLeader?->name,
                     'ul_group' => $user->ul_group?->value,
                     'ul_group_label' => $user->ul_group?->label() ?? $user->cashCardGroup()?->label(),
+                    'monitored_unit_ids' => $user->monitoredTargetUnits->pluck('id')->map(fn (mixed $id): int => (int) $id)->values()->all(),
+                    'monitored_unit_names' => $user->monitoredTargetUnits->pluck('name')->values()->all(),
                     'level' => $this->levelOf($user),
                     'team_size' => $user->team_members_count,
                     'is_active' => $user->is_active,
@@ -98,6 +101,7 @@ class UserController extends Controller
                 ->all(),
             'roles' => UserRole::options(),
             'ulGroups' => UlGroup::options(),
+            'targetUnits' => $this->targetUnitOptions(),
             // Anyone may be a team leader: their staff's proposals reach them first.
             'teamLeaders' => User::query()
                 ->active()
@@ -122,11 +126,12 @@ class UserController extends Controller
      */
     public function store(StoreUserRequest $request): RedirectResponse
     {
-        $user = new User($request->safe()->except('password'));
+        $user = new User($request->safe()->except(['password', 'target_unit_ids']));
         $this->keepUlGroupForManagerUl($user);
         $user->password = $request->string('password')->value();
         $user->forceFill(['email_verified_at' => now()]);
         $user->save();
+        $this->syncMonitoredUnits($user, $request);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "Pengguna {$user->name} ditambahkan."]);
 
@@ -140,7 +145,7 @@ class UserController extends Controller
     {
         $this->guardLastAdministrator($request, $user);
 
-        $user->fill($request->safe()->except('password'));
+        $user->fill($request->safe()->except(['password', 'target_unit_ids']));
         $this->keepUlGroupForManagerUl($user);
 
         if ($request->filled('password')) {
@@ -148,6 +153,7 @@ class UserController extends Controller
         }
 
         $user->save();
+        $this->syncMonitoredUnits($user, $request);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Data pengguna diperbarui.']);
 
@@ -186,6 +192,62 @@ class UserController extends Controller
         if (! in_array($user->role, [UserRole::ManagerUl, UserRole::PemantauUl], true)) {
             $user->ul_group = null;
         }
+    }
+
+    /**
+     * Sync the plants tagged to a Pemantau UL account, or clear them for other roles.
+     */
+    protected function syncMonitoredUnits(User $user, Request $request): void
+    {
+        if ($user->role !== UserRole::PemantauUl) {
+            $user->monitoredTargetUnits()->detach();
+
+            return;
+        }
+
+        /** @var list<int> $unitIds */
+        $unitIds = collect($request->input('target_unit_ids', []))
+            ->map(fn (mixed $id): int => (int) $id)
+            ->filter(fn (int $id): bool => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        $user->monitoredTargetUnits()->sync($unitIds);
+    }
+
+    /**
+     * Active target units paired with their matching UL group code (when mapped).
+     *
+     * @return list<array{value: int, label: string, ul_group: ?string}>
+     */
+    protected function targetUnitOptions(): array
+    {
+        $groups = UlGroup::cases();
+
+        return TargetUnit::query()
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(function (TargetUnit $unit) use ($groups): array {
+                $lower = mb_strtolower(trim($unit->name));
+                $matched = null;
+
+                foreach ($groups as $group) {
+                    if (in_array($lower, $group->targetUnitAliases(), true)) {
+                        $matched = $group->value;
+                        break;
+                    }
+                }
+
+                return [
+                    'value' => (int) $unit->id,
+                    'label' => $unit->name,
+                    'ul_group' => $matched,
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     /**
