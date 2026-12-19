@@ -3537,6 +3537,11 @@ Langkah **Pelaksana** di tahap Pelaksanaan diubah sebagai berikut.
 - Menambahkan [UlMonitorUserSeeder.php](file:///d:/PROJECT_GROUP/Pengadaanv3/database/seeders/UlMonitorUserSeeder.php) dan migrasi `2026_12_19_050125_create_ul_monitor_user_accounts.php` yang membuat **41 akun Pemantau Pengadaan UL** (25 `AKTIF`, 16 `NON AKTIF`; 12 Bau-Bau, 11 Kolaka, 6 Poasia, 12 Wua-Wua) dengan login NID.
 - **Test:** `UlMonitoringTest`.
 
+### Reset Password Default Akun ke `password` (19 Desember 2026)
+
+- Menambahkan migrasi sekali jalan [2026_12_19_060520_reset_all_user_passwords_to_default.php](file:///d:/PROJECT_GROUP/Pengadaanv3/database/migrations/2026_12_19_060520_reset_all_user_passwords_to_default.php) yang menyetel ulang kata sandi seluruh akun pada tabel `users` menjadi `password` (di-hash via `Hash::make('password')`) dan mengosongkan `remember_token` saat `php artisan migrate --force` dijalankan di production. Migrasi hanya berjalan satu kali sehingga perubahan password selanjutnya oleh pengguna tidak akan tertimpa.
+- **Test:** `AuthenticationTest::test_password_reset_migration_sets_all_existing_user_passwords_to_password`.
+
 ### PIC Pelaksana Amandemen & Hapus DO / Amandemen yang Belum Terbit (28 November 2026)
 
 **Penunjukan PIC Pelaksana Amandemen**

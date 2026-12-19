@@ -5,6 +5,7 @@ namespace Tests\Feature\Auth;
 use App\Models\User;
 use App\Support\UserNidCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Fortify\Features;
 use Tests\TestCase;
@@ -143,5 +144,30 @@ class AuthenticationTest extends TestCase
         $this->assertSame('7494051F', UserNidCatalog::findByName('ZULKIFLIN'));
         $this->assertSame('8709015E', UserNidCatalog::findByName('SUKRI PENSI'));
         $this->assertSame('8908060F', UserNidCatalog::findByName('ABDUL RAHMAN KADIR'));
+    }
+
+    public function test_password_reset_migration_sets_all_existing_user_passwords_to_password(): void
+    {
+        $first = User::factory()->create([
+            'nid' => '9413119FY',
+            'password' => Hash::make('rahasia-lama-1'),
+        ]);
+        $second = User::factory()->create([
+            'nid' => '8208003F',
+            'password' => Hash::make('rahasia-lama-2'),
+        ]);
+
+        $migration = require database_path('migrations/2026_12_19_060520_reset_all_user_passwords_to_default.php');
+        $migration->up();
+
+        $this->assertTrue(Hash::check('password', $first->refresh()->password));
+        $this->assertTrue(Hash::check('password', $second->refresh()->password));
+
+        $this->post(route('login.store'), [
+            'nid' => $first->nid,
+            'password' => 'password',
+        ])->assertRedirect(route('dashboard', absolute: false));
+
+        $this->assertAuthenticatedAs($first);
     }
 }
