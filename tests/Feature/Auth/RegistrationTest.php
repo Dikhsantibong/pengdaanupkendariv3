@@ -28,6 +28,7 @@ class RegistrationTest extends TestCase
     {
         $response = $this->post(route('register.store'), [
             'name' => 'Test User',
+            'nid' => '99112233ZZ',
             'email' => 'test@example.com',
             'password' => 'password',
             'password_confirmation' => 'password',

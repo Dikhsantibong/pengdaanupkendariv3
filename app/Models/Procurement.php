@@ -10,6 +10,7 @@ use App\Enums\PlanningApprovalState;
 use App\Enums\ProcurementStage;
 use App\Enums\ProposalState;
 use App\Enums\StatusCategory;
+use App\Enums\UlGroup;
 use App\Enums\WorkCategory;
 use App\Observers\ProcurementDocumentObserver;
 use App\Services\ProcurementService;
@@ -940,6 +941,26 @@ class Procurement extends Model
                 StatusCategory::Selesai->value,
                 StatusCategory::Batal->value,
             ]));
+    }
+
+    /**
+     * Limit the query to procurements targeting at least one plant in the given UL.
+     *
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeForUlGroup(Builder $query, UlGroup $group): Builder
+    {
+        $unitIds = $group->targetUnitIds();
+
+        if ($unitIds === []) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->where(function (Builder $inner) use ($unitIds): void {
+            $inner->whereIn('procurements.target_unit_id', $unitIds)
+                ->orWhereHas('targetUnits', fn (Builder $unitQuery) => $unitQuery->whereIn('target_units.id', $unitIds));
+        });
     }
 
     /**

@@ -53,6 +53,7 @@ class UserController extends Controller
                 ->when($filters['search'], function (Builder $query, string $search): void {
                     $query->where(function (Builder $inner) use ($search): void {
                         $inner->where('name', 'like', "%{$search}%")
+                            ->orWhere('nid', 'like', "%{$search}%")
                             ->orWhere('email', 'like', "%{$search}%")
                             ->orWhere('position', 'like', "%{$search}%");
                     });
@@ -72,6 +73,7 @@ class UserController extends Controller
                 ->map(fn (User $user): array => [
                     'id' => $user->id,
                     'name' => $user->name,
+                    'nid' => $user->nid,
                     'email' => $user->email,
                     'role' => $user->role->value,
                     'role_label' => $user->role->label(),
@@ -81,7 +83,7 @@ class UserController extends Controller
                     'team_leader_id' => $user->team_leader_id,
                     'team_leader' => $user->teamLeader?->name,
                     'ul_group' => $user->ul_group?->value,
-                    'ul_group_label' => $user->cashCardGroup()?->label(),
+                    'ul_group_label' => $user->ul_group?->label() ?? $user->cashCardGroup()?->label(),
                     'level' => $this->levelOf($user),
                     'team_size' => $user->team_members_count,
                     'is_active' => $user->is_active,
@@ -177,11 +179,11 @@ class UserController extends Controller
     }
 
     /**
-     * Only a Manager UL leads a UL.
+     * Only a Manager UL or Pemantau UL carries a UL assignment directly.
      */
     protected function keepUlGroupForManagerUl(User $user): void
     {
-        if ($user->role !== UserRole::ManagerUl) {
+        if (! in_array($user->role, [UserRole::ManagerUl, UserRole::PemantauUl], true)) {
             $user->ul_group = null;
         }
     }

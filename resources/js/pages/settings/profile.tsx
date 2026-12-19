@@ -34,7 +34,7 @@ export default function Profile({
                 <Heading
                     variant="small"
                     title="Profile"
-                    description="Update your name and email address"
+                    description="Perbarui nama dan NID akun Anda"
                 />
 
                 <Form
@@ -66,22 +66,22 @@ export default function Profile({
                             </div>
 
                             <div className="grid gap-2">
-                                <Label htmlFor="email">Email address</Label>
+                                <Label htmlFor="nid">NID</Label>
 
                                 <Input
-                                    id="email"
-                                    type="email"
-                                    className="mt-1 block w-full"
-                                    defaultValue={auth.user.email}
-                                    name="email"
+                                    id="nid"
+                                    type="text"
+                                    className="mt-1 block w-full font-mono uppercase"
+                                    defaultValue={auth.user.nid ?? ''}
+                                    name="nid"
                                     required
                                     autoComplete="username"
-                                    placeholder="Email address"
+                                    placeholder="Contoh: 9413119FY"
                                 />
 
                                 <InputError
                                     className="mt-2"
-                                    message={errors.email}
+                                    message={errors.nid}
                                 />
                             </div>
 

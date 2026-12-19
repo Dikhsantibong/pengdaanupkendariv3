@@ -36,7 +36,7 @@ class TwoFactorChallengeTest extends TestCase
         $user = User::factory()->withTwoFactor()->create();
 
         $this->post(route('login'), [
-            'email' => $user->email,
+            'nid' => $user->nid,
             'password' => 'password',
         ]);
 

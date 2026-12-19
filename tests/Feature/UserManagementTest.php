@@ -20,19 +20,40 @@ class UserManagementTest extends TestCase
         $this->actingAs($administrator)
             ->post(route('users.store'), [
                 'name' => 'Himatullah',
-                'email' => 'himatullah@upkendari.test',
+                'nid' => '9413119fy',
                 'role' => UserRole::PicPerencana->value,
                 'position' => 'PIC Perencana',
                 'is_active' => true,
                 'password' => 'rahasia-sekali',
                 'password_confirmation' => 'rahasia-sekali',
             ])
-            ->assertRedirect();
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
 
-        $user = User::query()->where('email', 'himatullah@upkendari.test')->firstOrFail();
+        $user = User::query()->where('nid', '9413119FY')->firstOrFail();
 
+        $this->assertSame('9413119FY', $user->nid);
+        $this->assertNull($user->email);
         $this->assertSame(UserRole::PicPerencana, $user->role);
         $this->assertTrue($user->is_active);
+    }
+
+    public function test_user_nid_must_be_unique_case_insensitively(): void
+    {
+        $administrator = User::factory()->administrator()->create();
+        User::factory()->create(['nid' => '9413119FY']);
+
+        $this->actingAs($administrator)
+            ->post(route('users.store'), [
+                'name' => 'Duplikat',
+                'nid' => '9413119fy',
+                'role' => UserRole::PicPerencana->value,
+                'position' => 'PIC Perencana',
+                'is_active' => true,
+                'password' => 'rahasia-sekali',
+                'password_confirmation' => 'rahasia-sekali',
+            ])
+            ->assertSessionHasErrors('nid');
     }
 
     public function test_a_proposer_must_belong_to_a_division(): void
@@ -41,7 +62,7 @@ class UserManagementTest extends TestCase
         $division = WorkDirector::factory()->create();
         $payload = [
             'name' => 'Akmal Hidayat',
-            'email' => 'akmal.hidayat@upkendari.test',
+            'nid' => '8006032F',
             'role' => UserRole::Pengusul->value,
             'position' => 'TL Operasi',
             'is_active' => true,
@@ -59,7 +80,7 @@ class UserManagementTest extends TestCase
 
         $this->assertSame(
             $division->id,
-            User::query()->where('email', 'akmal.hidayat@upkendari.test')->value('work_director_id'),
+            User::query()->where('nid', '8006032F')->value('work_director_id'),
         );
     }
 
@@ -72,7 +93,7 @@ class UserManagementTest extends TestCase
         $this->actingAs($administrator)
             ->put(route('users.update', $user), [
                 'name' => $user->name,
-                'email' => $user->email,
+                'nid' => $user->nid,
                 'role' => UserRole::PicPelaksana->value,
                 'position' => 'PIC Pelaksana',
                 'is_active' => true,
@@ -93,7 +114,7 @@ class UserManagementTest extends TestCase
             ->from(route('users.index'))
             ->put(route('users.update', $administrator), [
                 'name' => $administrator->name,
-                'email' => $administrator->email,
+                'nid' => $administrator->nid,
                 'role' => UserRole::PicPerencana->value,
                 'position' => null,
                 'is_active' => true,

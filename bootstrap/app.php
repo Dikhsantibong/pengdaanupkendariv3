@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\BlockDuringMaintenance;
 use App\Http\Middleware\ConfineCashCardRoles;
+use App\Http\Middleware\ConfineUlMonitorRoles;
 use App\Http\Middleware\EnsureLoginOptionEnabled;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -29,6 +30,8 @@ return Application::configure(basePath: dirname(__DIR__))
             HandleInertiaRequests::class,
             // The Manager UL and pengusul UL work on cash cards only.
             ConfineCashCardRoles::class,
+            // UL monitors only see procurement stage and checklist progress for their UL.
+            ConfineUlMonitorRoles::class,
             // Inside Inertia's middleware, so its redirects reach the browser
             // the way Inertia expects.
             BlockDuringMaintenance::class,

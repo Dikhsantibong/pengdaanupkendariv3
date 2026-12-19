@@ -67,6 +67,7 @@ class HandleInertiaRequests extends Middleware
                     // The Cash Card menu, and whether it is the only one.
                     'cashCards' => $user !== null && Gate::forUser($user)->allows('viewAny', CashCard::class),
                     'cashCardOnly' => $user !== null && $user->role->isCashCardOnly(),
+                    'ulMonitorOnly' => $user !== null && $user->role->isUlMonitorOnly(),
                     // Which menus to show, keyed by the right's name.
                     'menus' => collect(Permission::cases())
                         ->filter(fn (Permission $permission): bool => str_starts_with($permission->value, 'menu.'))

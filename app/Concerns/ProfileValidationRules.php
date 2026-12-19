@@ -17,6 +17,7 @@ trait ProfileValidationRules
     {
         return [
             'name' => $this->nameRules(),
+            'nid' => $this->nidRules($userId),
             'email' => $this->emailRules($userId),
         ];
     }
@@ -32,20 +33,46 @@ trait ProfileValidationRules
     }
 
     /**
-     * Get the validation rules used to validate user emails.
+     * Get the validation rules used to validate user NIDs.
+     *
+     * @return array<int, ValidationRule|array<mixed>|string>
+     */
+    protected function nidRules(?int $userId = null): array
+    {
+        $unique = Rule::unique(User::class, 'nid')->whereNull('deleted_at');
+
+        if ($userId !== null) {
+            $unique->ignore($userId);
+        }
+
+        return [
+            'required',
+            'string',
+            'max:50',
+            'regex:/^[A-Za-z0-9._-]+$/',
+            $unique,
+        ];
+    }
+
+    /**
+     * Get the validation rules used to validate optional user emails.
      *
      * @return array<int, ValidationRule|array<mixed>|string>
      */
     protected function emailRules(?int $userId = null): array
     {
+        $unique = Rule::unique(User::class)->whereNull('deleted_at');
+
+        if ($userId !== null) {
+            $unique->ignore($userId);
+        }
+
         return [
-            'required',
+            'nullable',
             'string',
             'email',
             'max:255',
-            $userId === null
-                ? Rule::unique(User::class)
-                : Rule::unique(User::class)->ignore($userId),
+            $unique,
         ];
     }
 }

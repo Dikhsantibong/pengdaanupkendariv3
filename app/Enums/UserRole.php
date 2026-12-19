@@ -19,6 +19,8 @@ enum UserRole: string
     case ManagerUl = 'manager_ul';
     /** Pengusul UL: raises cash cards for its UL, and nothing else. */
     case PengusulUl = 'pengusul_ul';
+    /** Pemantau UL: watches procurement stage and checklist progress for its UL only, without file access. */
+    case PemantauUl = 'pemantau_ul';
 
     /**
      * Get the human readable label for the role.
@@ -38,6 +40,7 @@ enum UserRole: string
             self::Manager => 'Manager UP',
             self::ManagerUl => 'Manager UL',
             self::PengusulUl => 'Pengusul Cash Card (UL)',
+            self::PemantauUl => 'Pemantau Pengadaan UL',
         };
     }
 
@@ -64,6 +67,15 @@ enum UserRole: string
     public function isCashCardOnly(): bool
     {
         return in_array($this, [self::ManagerUl, self::PengusulUl], true);
+    }
+
+    /**
+     * Whether the role only monitors procurement stage and checklist progress
+     * for its own UL without access to files or any other module.
+     */
+    public function isUlMonitorOnly(): bool
+    {
+        return $this === self::PemantauUl;
     }
 
     /**

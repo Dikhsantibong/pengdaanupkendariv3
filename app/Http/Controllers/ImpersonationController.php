@@ -28,17 +28,19 @@ class ImpersonationController extends Controller
             ->whereKeyNot($request->user()->getKey())
             ->when($search !== '', fn ($query) => $query->where(fn ($inner) => $inner
                 ->where('name', 'like', "%{$search}%")
+                ->orWhere('nid', 'like', "%{$search}%")
                 ->orWhere('email', 'like', "%{$search}%")
                 ->orWhere('position', 'like', "%{$search}%")))
             ->orderBy('role')
             ->orderBy('name')
             ->limit(50)
-            ->get(['id', 'name', 'email', 'role', 'position']);
+            ->get(['id', 'name', 'nid', 'email', 'role', 'position']);
 
         return response()->json([
             'users' => $users->map(fn (User $user): array => [
                 'id' => $user->id,
                 'name' => $user->name,
+                'nid' => $user->nid,
                 'email' => $user->email,
                 'role' => $user->role->label(),
                 'position' => $user->position,

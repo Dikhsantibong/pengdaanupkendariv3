@@ -74,18 +74,18 @@ export default function Login({
                     <>
                         <div className="grid gap-6">
                             <div className="grid gap-2">
-                                <Label htmlFor="email">Alamat Email</Label>
+                                <Label htmlFor="nid">NID</Label>
                                 <Input
-                                    id="email"
-                                    type="email"
-                                    name="email"
+                                    id="nid"
+                                    type="text"
+                                    name="nid"
                                     required
                                     autoFocus
                                     tabIndex={1}
-                                    autoComplete="email"
-                                    placeholder="email@example.com"
+                                    autoComplete="username"
+                                    placeholder="Contoh: 9413119FY"
                                 />
-                                <InputError message={errors.email} />
+                                <InputError message={errors.nid} />
                             </div>
 
                             <div className="grid gap-2">
@@ -148,5 +148,5 @@ export default function Login({
 Login.layout = {
     title: 'Masuk ke Sistem',
     description:
-        'Gunakan akun yang terdaftar untuk mengakses data pengadaan Anda.',
+        'Gunakan NID dan kata sandi akun Anda untuk mengakses data pengadaan.',
 };

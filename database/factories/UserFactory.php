@@ -29,6 +29,7 @@ class UserFactory extends Factory
     {
         return [
             'name' => fake()->name(),
+            'nid' => strtoupper(fake()->unique()->bothify('########??')),
             'email' => fake()->unique()->safeEmail(),
             'role' => UserRole::PicPerencana,
             'position' => null,
@@ -77,6 +78,17 @@ class UserFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'role' => UserRole::ManagerUl,
+            'ul_group' => $group,
+        ]);
+    }
+
+    /**
+     * Indicate that the user monitors procurements for the given UL without file access.
+     */
+    public function pemantauUl(UlGroup $group): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => UserRole::PemantauUl,
             'ul_group' => $group,
         ]);
     }

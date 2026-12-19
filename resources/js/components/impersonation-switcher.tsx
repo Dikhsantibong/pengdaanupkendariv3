@@ -26,7 +26,8 @@ export type ImpersonationState = {
 type Candidate = {
     id: number;
     name: string;
-    email: string;
+    nid: string | null;
+    email: string | null;
     role: string;
     position: string | null;
 };
@@ -224,7 +225,7 @@ function SwitchDialog() {
                                     onChange={(event) =>
                                         setSearch(event.target.value)
                                     }
-                                    placeholder="Cari nama, email, atau jabatan"
+                                    placeholder="Cari nama, NID, atau jabatan"
                                     className="pl-8"
                                 />
                             </div>
@@ -260,8 +261,10 @@ function SwitchDialog() {
                                                             {user.name}
                                                         </span>
                                                         <span className="block truncate text-xs text-muted-foreground">
-                                                            {user.position ??
-                                                                user.email}
+                                                            {user.position
+                                                                ? `${user.nid ? `${user.nid} · ` : ''}${user.position}`
+                                                                : (user.nid ??
+                                                                  user.email)}
                                                         </span>
                                                     </span>
                                                     <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium text-muted-foreground">

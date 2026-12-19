@@ -7,6 +7,7 @@ use App\Enums\Permission;
 use App\Enums\UlGroup;
 use App\Enums\UserRole;
 use App\Services\AccessRights;
+use App\Support\UserNidCatalog;
 use Carbon\CarbonImmutable;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -25,7 +26,8 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
 /**
  * @property int $id
  * @property string $name
- * @property string $email
+ * @property string|null $nid
+ * @property string|null $email
  * @property UserRole $role
  * @property string|null $position
  * @property bool $is_active
@@ -46,7 +48,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property-read WorkDirector|null $workDirector
  * @property-read User|null $teamLeader
  */
-#[Fillable(['name', 'email', 'password', 'role', 'position', 'work_director_id', 'team_leader_id', 'ul_group', 'is_active'])]
+#[Fillable(['name', 'nid', 'email', 'password', 'role', 'position', 'work_director_id', 'team_leader_id', 'ul_group', 'is_active'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements PasskeyUser
 {
@@ -126,6 +128,10 @@ class User extends Authenticatable implements PasskeyUser
     protected static function booted(): void
     {
         static::saving(function (self $user): void {
+            if ($user->nid !== null) {
+                $user->nid = UserNidCatalog::normalizeNid($user->nid);
+            }
+
             if ($user->team_leader_id === null && $user->is_active !== false) {
                 $user->team_leader_id = $user->teamLeaderByPosition()?->id;
             }

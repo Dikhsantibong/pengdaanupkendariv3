@@ -96,15 +96,15 @@ class MaintenanceModeTest extends TestCase
     {
         $this->switchOn();
 
-        $this->post(route('login.store'), ['email' => $this->planner->email, 'password' => 'password'])
-            ->assertSessionHasErrors('email');
+        $this->post(route('login.store'), ['nid' => $this->planner->nid, 'password' => 'password'])
+            ->assertSessionHasErrors('nid');
         $this->assertGuest();
 
-        // The same answer for an address nobody has.
-        $this->post(route('login.store'), ['email' => 'tidak.ada@example.com', 'password' => 'password'])
-            ->assertSessionHasErrors('email');
+        // The same answer for a NID nobody has.
+        $this->post(route('login.store'), ['nid' => 'TIDAK.ADA', 'password' => 'password'])
+            ->assertSessionHasErrors('nid');
 
-        $this->post(route('login.store'), ['email' => $this->administrator->email, 'password' => 'password'])
+        $this->post(route('login.store'), ['nid' => $this->administrator->nid, 'password' => 'password'])
             ->assertRedirect(route('dashboard', absolute: false));
         $this->assertAuthenticatedAs($this->administrator);
     }

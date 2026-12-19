@@ -198,7 +198,7 @@ class ManagerDashboardTest extends TestCase
         $this->actingAs(User::factory()->administrator()->create())
             ->post(route('users.store'), [
                 'name' => 'Manager UP',
-                'email' => 'manager.baru@upkendari.test',
+                'nid' => 'MANAGER.BARU',
                 'role' => UserRole::Manager->value,
                 'position' => 'Manager UP',
                 'password' => 'password-kuat-123',
@@ -207,6 +207,6 @@ class ManagerDashboardTest extends TestCase
             ])
             ->assertSessionHasNoErrors();
 
-        $this->assertSame(UserRole::Manager, User::query()->where('email', 'manager.baru@upkendari.test')->value('role'));
+        $this->assertSame(UserRole::Manager, User::query()->where('nid', 'MANAGER.BARU')->value('role'));
     }
 }

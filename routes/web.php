@@ -3,6 +3,7 @@
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ImpersonationController;
 use App\Http\Controllers\PublicMonitoringController;
+use App\Http\Controllers\UlMonitoringController;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'welcome')->name('home');
@@ -17,6 +18,9 @@ Route::middleware('throttle:60,1')->prefix('monitoring-publik')->name('public-mo
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+    Route::get('pantau-ul', [UlMonitoringController::class, 'index'])->name('ul-monitoring.index');
+    Route::get('pantau-ul/{procurement}', [UlMonitoringController::class, 'show'])->name('ul-monitoring.show');
 
     // The administrator's "Pindah Akun": every check lives in the controller
     // and App\Support\Impersonation, the switch itself is throttled.

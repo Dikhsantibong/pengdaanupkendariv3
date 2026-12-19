@@ -10,12 +10,14 @@ export type UserRole =
     | 'anggaran'
     | 'manager'
     | 'manager_ul'
-    | 'pengusul_ul';
+    | 'pengusul_ul'
+    | 'pemantau_ul';
 
 export type User = {
     id: number;
     name: string;
-    email: string;
+    nid: string | null;
+    email: string | null;
     role: UserRole;
     role_label: string;
     position: string | null;
@@ -43,6 +45,8 @@ export type AuthPermissions = {
     cashCards?: boolean;
     /** Manager UL / pengusul UL: the Cash Card menu is all they get. */
     cashCardOnly?: boolean;
+    /** Pemantau UL: read-only UL monitoring is all they get. */
+    ulMonitorOnly?: boolean;
     /** Which menus are visible, as set on the Hak Akses screen. */
     menus: {
         proposals: boolean;

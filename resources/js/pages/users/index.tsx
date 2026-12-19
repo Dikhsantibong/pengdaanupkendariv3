@@ -54,7 +54,8 @@ const NO_DIVISION = 'none';
 type ManagedUser = {
     id: number;
     name: string;
-    email: string;
+    nid: string | null;
+    email: string | null;
     role: string;
     role_label: string;
     position: string | null;
@@ -76,7 +77,7 @@ type ManagedUser = {
 
 type UserFormValues = {
     name: string;
-    email: string;
+    nid: string;
     role: string;
     position: string;
     work_director_id: string;
@@ -131,7 +132,7 @@ export default function UserIndex({
 
     const defaults: UserFormValues = {
         name: '',
-        email: '',
+        nid: '',
         role: roles[0]?.value ?? 'pic_perencana',
         position: '',
         work_director_id: NO_DIVISION,
@@ -211,7 +212,7 @@ export default function UserIndex({
     const openEdit = (user: ManagedUser) => {
         const values: UserFormValues = {
             name: user.name,
-            email: user.email,
+            nid: user.nid ?? '',
             role: user.role,
             position: user.position ?? '',
             work_director_id:
@@ -300,7 +301,7 @@ export default function UserIndex({
                                     onChange={(event) =>
                                         setSearch(event.target.value)
                                     }
-                                    placeholder="Nama, email, atau jabatan"
+                                    placeholder="Nama, NID, atau jabatan"
                                     className="pl-9"
                                 />
                             </div>
@@ -503,8 +504,8 @@ export default function UserIndex({
                                             <span className="font-medium">
                                                 {user.name}
                                             </span>
-                                            <span className="block text-xs text-muted-foreground">
-                                                {user.email}
+                                            <span className="block font-mono text-xs text-muted-foreground">
+                                                {user.nid ?? '—'}
                                             </span>
                                         </TableCell>
                                         <TableCell>{user.role_label}</TableCell>
@@ -645,18 +646,23 @@ export default function UserIndex({
                         </div>
 
                         <div className="grid gap-2">
-                            <Label htmlFor="user-email">Alamat Email</Label>
+                            <Label htmlFor="user-nid">NID</Label>
                             <Input
-                                id="user-email"
-                                type="email"
-                                value={form.data.email}
+                                id="user-nid"
+                                type="text"
+                                value={form.data.nid}
                                 onChange={(event) =>
-                                    form.setData('email', event.target.value)
+                                    form.setData(
+                                        'nid',
+                                        event.target.value.toUpperCase(),
+                                    )
                                 }
+                                placeholder="Contoh: 9413119FY"
+                                className="font-mono uppercase"
                                 autoComplete="off"
                                 required
                             />
-                            <InputError message={form.errors.email} />
+                            <InputError message={form.errors.nid} />
                         </div>
 
                         <div className="grid gap-4 sm:grid-cols-2">
@@ -789,10 +795,13 @@ export default function UserIndex({
                             <InputError message={form.errors.team_leader_id} />
                         </div>
 
-                        {form.data.role === 'manager_ul' && (
+                        {(form.data.role === 'manager_ul' ||
+                            form.data.role === 'pemantau_ul') && (
                             <div className="grid gap-2">
                                 <Label htmlFor="user-ul-group">
-                                    UL yang Dipimpin
+                                    {form.data.role === 'manager_ul'
+                                        ? 'UL yang Dipimpin'
+                                        : 'Unit Layanan (UL) yang Dipantau'}
                                 </Label>
                                 <Select
                                     value={form.data.ul_group}
@@ -818,14 +827,16 @@ export default function UserIndex({
                                     </SelectContent>
                                 </Select>
                                 <p className="text-xs text-muted-foreground">
-                                    {ulGroups
-                                        .find(
-                                            (group) =>
-                                                group.value ===
-                                                form.data.ul_group,
-                                        )
-                                        ?.units.join(', ') ??
-                                        'Unit pilihan cash card mengikuti UL ini.'}
+                                    {form.data.role === 'pemantau_ul'
+                                        ? 'Akun hanya dapat memantau progres pengadaan pada unit pembangkit di bawah UL ini tanpa akses berkas.'
+                                        : (ulGroups
+                                              .find(
+                                                  (group) =>
+                                                      group.value ===
+                                                      form.data.ul_group,
+                                              )
+                                              ?.units.join(', ') ??
+                                          'Unit pilihan cash card mengikuti UL ini.')}
                                 </p>
                                 <InputError message={form.errors.ul_group} />
                             </div>

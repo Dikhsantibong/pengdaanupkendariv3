@@ -255,7 +255,7 @@ class CashCardTest extends TestCase
     {
         $account = fn (array $attributes): array => [
             'name' => 'Akun UL',
-            'email' => fake()->unique()->safeEmail(),
+            'nid' => strtoupper(fake()->unique()->bothify('########??')),
             'position' => null,
             'is_active' => true,
             'password' => 'password-kuat-123',
@@ -268,9 +268,9 @@ class CashCardTest extends TestCase
             ->post(route('users.store'), $account(['role' => UserRole::ManagerUl->value]))
             ->assertSessionHasErrors('ul_group');
         $this->actingAs($this->admin)
-            ->post(route('users.store'), $account(['email' => 'mgr.wuawua@upkendari.test', 'role' => UserRole::ManagerUl->value, 'ul_group' => UlGroup::WuaWua->value]))
+            ->post(route('users.store'), $account(['nid' => 'MGR.WUAWUA', 'role' => UserRole::ManagerUl->value, 'ul_group' => UlGroup::WuaWua->value]))
             ->assertSessionHasNoErrors();
-        $manager = User::query()->where('email', 'mgr.wuawua@upkendari.test')->sole();
+        $manager = User::query()->where('nid', 'MGR.WUAWUA')->sole();
         $this->assertSame(UlGroup::WuaWua, $manager->ul_group);
 
         // A pengusul UL sits under a Manager UL.
@@ -281,10 +281,10 @@ class CashCardTest extends TestCase
             ->post(route('users.store'), $account(['role' => UserRole::PengusulUl->value, 'team_leader_id' => $this->financeLead->id]))
             ->assertSessionHasErrors('team_leader_id');
         $this->actingAs($this->admin)
-            ->post(route('users.store'), $account(['email' => 'staf.wuawua@upkendari.test', 'role' => UserRole::PengusulUl->value, 'team_leader_id' => $manager->id, 'ul_group' => UlGroup::BauBau->value]))
+            ->post(route('users.store'), $account(['nid' => 'STAF.WUAWUA', 'role' => UserRole::PengusulUl->value, 'team_leader_id' => $manager->id, 'ul_group' => UlGroup::BauBau->value]))
             ->assertSessionHasNoErrors();
 
-        $proposer = User::query()->where('email', 'staf.wuawua@upkendari.test')->sole();
+        $proposer = User::query()->where('nid', 'STAF.WUAWUA')->sole();
         // Only a Manager UL keeps a UL; the pengusul follows its manager's.
         $this->assertNull($proposer->ul_group);
         $this->assertSame(UlGroup::WuaWua, $proposer->cashCardGroup());

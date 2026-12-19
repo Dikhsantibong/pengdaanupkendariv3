@@ -159,7 +159,7 @@ class ImpersonationTest extends TestCase
             'password' => 'kata-sandi-baru-123',
             'password_confirmation' => 'kata-sandi-baru-123',
         ])->assertForbidden();
-        $this->patch(route('profile.update'), ['name' => 'Diubah', 'email' => 'baru@example.com'])->assertForbidden();
+        $this->patch(route('profile.update'), ['name' => 'Diubah', 'nid' => 'BARU12345'])->assertForbidden();
         $this->delete(route('profile.destroy'), ['password' => 'password'])->assertForbidden();
         $this->get(route('security.edit'))->assertForbidden();
         $this->post(route('password.confirm.store'), ['password' => 'password'])->assertForbidden();

@@ -24,6 +24,8 @@ class DatabaseSeeder extends Seeder
             UserSeeder::class,
             // Proposers and Direksi Pekerjaan of every division.
             DivisionUserSeeder::class,
+            // Read-only UL procurement monitoring accounts.
+            UlMonitorUserSeeder::class,
         ]);
     }
 }

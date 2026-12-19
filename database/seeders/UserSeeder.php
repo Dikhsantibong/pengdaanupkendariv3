@@ -22,22 +22,25 @@ class UserSeeder extends Seeder
      * renaming an account never orphans the credentials behind it. A pengusul
      * cash card account follows its Manager UL, so it is listed after it.
      *
-     * @var array<int, array{email: string, name: string, role: UserRole, position: string, ul_group?: UlGroup, team_leader_email?: string}>
+     * @var array<int, array{nid: string, email: string, name: string, role: UserRole, position: string, ul_group?: UlGroup, team_leader_email?: string}>
      */
     protected const ACCOUNTS = [
         [
+            'nid' => 'ADMIN',
             'email' => 'administrator.sistem@upkendari.test',
             'name' => 'Administrator Sistem',
             'role' => UserRole::Administrator,
             'position' => 'Administrator',
         ],
         [
+            'nid' => '8410392Z',
             'email' => 'manager.up@upkendari.test',
             'name' => 'Manager UP Kendari',
             'role' => UserRole::Manager,
             'position' => 'Manager UP',
         ],
         [
+            'nid' => '8908060F',
             'email' => 'manager.ul.wuawua@upkendari.test',
             'name' => 'Manager ULPLTD Wua Wua',
             'role' => UserRole::ManagerUl,
@@ -45,6 +48,7 @@ class UserSeeder extends Seeder
             'ul_group' => UlGroup::WuaWua,
         ],
         [
+            'nid' => '7494051F',
             'email' => 'manager.ul.poasia@upkendari.test',
             'name' => 'Manager ULPLTD Poasia',
             'role' => UserRole::ManagerUl,
@@ -52,6 +56,7 @@ class UserSeeder extends Seeder
             'ul_group' => UlGroup::Poasia,
         ],
         [
+            'nid' => '8709015E',
             'email' => 'manager.ul.kolaka@upkendari.test',
             'name' => 'Manager ULPLTD Kolaka',
             'role' => UserRole::ManagerUl,
@@ -59,6 +64,7 @@ class UserSeeder extends Seeder
             'ul_group' => UlGroup::Kolaka,
         ],
         [
+            'nid' => '8306062F',
             'email' => 'manager.ul.baubau@upkendari.test',
             'name' => 'Manager ULPLTD Bau Bau',
             'role' => UserRole::ManagerUl,
@@ -66,6 +72,7 @@ class UserSeeder extends Seeder
             'ul_group' => UlGroup::BauBau,
         ],
         [
+            'nid' => 'PENGUSUL.UL.WUAWUA',
             'email' => 'pengusul.ul.wuawua@upkendari.test',
             'name' => 'Pengusul ULPLTD Wua Wua',
             'role' => UserRole::PengusulUl,
@@ -73,6 +80,7 @@ class UserSeeder extends Seeder
             'team_leader_email' => 'manager.ul.wuawua@upkendari.test',
         ],
         [
+            'nid' => 'PENGUSUL.UL.POASIA',
             'email' => 'pengusul.ul.poasia@upkendari.test',
             'name' => 'Pengusul ULPLTD Poasia',
             'role' => UserRole::PengusulUl,
@@ -80,6 +88,7 @@ class UserSeeder extends Seeder
             'team_leader_email' => 'manager.ul.poasia@upkendari.test',
         ],
         [
+            'nid' => 'PENGUSUL.UL.KOLAKA',
             'email' => 'pengusul.ul.kolaka@upkendari.test',
             'name' => 'Pengusul ULPLTD Kolaka',
             'role' => UserRole::PengusulUl,
@@ -87,6 +96,7 @@ class UserSeeder extends Seeder
             'team_leader_email' => 'manager.ul.kolaka@upkendari.test',
         ],
         [
+            'nid' => 'PENGUSUL.UL.BAUBAU',
             'email' => 'pengusul.ul.baubau@upkendari.test',
             'name' => 'Pengusul ULPLTD Bau Bau',
             'role' => UserRole::PengusulUl,
@@ -94,42 +104,49 @@ class UserSeeder extends Seeder
             'team_leader_email' => 'manager.ul.baubau@upkendari.test',
         ],
         [
+            'nid' => '9413119FY',
             'email' => 'himatullah@upkendari.test',
             'name' => 'Himatullah',
             'role' => UserRole::PicPerencana,
             'position' => 'PIC Perencana',
         ],
         [
+            'nid' => '8208003F',
             'email' => 'bastial@upkendari.test',
             'name' => 'Bastial',
             'role' => UserRole::PicPerencana,
             'position' => 'PIC Perencana',
         ],
         [
+            'nid' => '9313026FY',
             'email' => 'iklan.nano@upkendari.test',
             'name' => 'Iklan Nano',
             'role' => UserRole::PicPerencana,
             'position' => 'PIC Perencana',
         ],
         [
+            'nid' => '9717085FBY',
             'email' => 'putu.wisna@upkendari.test',
             'name' => 'Putu Wisna',
             'role' => UserRole::PicPerencana,
             'position' => 'PIC Perencana',
         ],
         [
+            'nid' => '9211035FY',
             'email' => 'sabrin@upkendari.test',
             'name' => 'Sabrin',
             'role' => UserRole::PicPelaksana,
             'position' => 'PIC Pelaksana',
         ],
         [
+            'nid' => '9817008FBY',
             'email' => 'ahmad.bukhari@upkendari.test',
             'name' => 'Ahmad Bukhari',
             'role' => UserRole::PicPelaksana,
             'position' => 'PIC Pelaksana',
         ],
         [
+            'nid' => '9513123FY',
             'email' => 'supriadi@upkendari.test',
             'name' => 'Supriadi',
             'role' => UserRole::PicPelaksana,
@@ -143,7 +160,14 @@ class UserSeeder extends Seeder
     public function run(): void
     {
         foreach (self::ACCOUNTS as $account) {
-            $user = User::query()->firstOrNew(['email' => $account['email']]);
+            $user = User::query()
+                ->where('nid', $account['nid'])
+                ->orWhere('email', $account['email'])
+                ->first() ?? new User(['email' => $account['email']]);
+
+            if (! $user->nid) {
+                $user->nid = $account['nid'];
+            }
 
             $user->fill([
                 'name' => $account['name'],

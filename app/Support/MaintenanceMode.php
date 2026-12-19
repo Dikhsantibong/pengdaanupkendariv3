@@ -104,16 +104,18 @@ class MaintenanceMode
     }
 
     /**
-     * Whether the email signing in belongs to an active administrator, the
+     * Whether the NID signing in belongs to an active administrator, the
      * only one let in while the mode is on.
      */
-    public static function admitsLogin(?string $email): bool
+    public static function admitsLogin(?string $nid): bool
     {
-        if ($email === null || trim($email) === '') {
+        $normalized = UserNidCatalog::normalizeNid($nid);
+
+        if ($normalized === null) {
             return false;
         }
 
-        $user = User::query()->where('email', trim($email))->first();
+        $user = User::query()->whereRaw('upper(nid) = ?', [$normalized])->first();
 
         return $user !== null && $user->is_active && $user->isAdministrator();
     }

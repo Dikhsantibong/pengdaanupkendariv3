@@ -67,6 +67,7 @@ import planning from '@/routes/planning';
 import procurements from '@/routes/procurements';
 import proposals from '@/routes/proposals';
 import publicMonitoring from '@/routes/public-monitoring';
+import ulMonitoring from '@/routes/ul-monitoring';
 import users from '@/routes/users';
 import vendorAssessments from '@/routes/vendor-assessments';
 import type { Auth, NavGroup } from '@/types';
@@ -83,10 +84,20 @@ export function AppSidebar() {
         icon: CreditCard,
     };
 
-    // The Manager UL and the pengusul UL work on cash cards only.
+    const ulMonitorItem = {
+        title: 'Pantau Pengadaan UL',
+        href: ulMonitoring.index(),
+        icon: MonitorPlay,
+        matchNested: true,
+    };
+
+    // The Manager UL and the pengusul UL work on cash cards only;
+    // Pemantau UL only watches procurement stage and checklist progress of its UL.
     const groups: NavGroup[] = permissions.cashCardOnly
         ? [{ title: 'Cash Card', items: [cashCardItem] }]
-        : buildGroups();
+        : permissions.ulMonitorOnly
+          ? [{ title: 'Pemantauan UL', items: [ulMonitorItem] }]
+          : buildGroups();
 
     function buildGroups(): NavGroup[] {
         return [

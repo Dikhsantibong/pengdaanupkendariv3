@@ -68,7 +68,7 @@ class LoginOptionsTest extends TestCase
         $user = User::factory()->create();
 
         $this->post(route('login.store'), [
-            'email' => $user->email,
+            'nid' => $user->nid,
             'password' => 'password',
         ])->assertRedirect(route('dashboard', absolute: false));
 
